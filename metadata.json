@@ -1,0 +1,6 @@
+{
+  "name": "Bennu Genesis",
+  "description": "Interactive coastal megasystem explorer and realistic physics simulator for the Bennu Ocean Genesis renewable energy, desalination, green hydrogen, OTEC, and gravity storage ecosystem.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

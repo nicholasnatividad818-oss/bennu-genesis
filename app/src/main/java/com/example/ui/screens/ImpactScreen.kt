@@ -1,0 +1,291 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.Engineering
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Workspaces
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.example.domain.MegasystemData
+import com.example.model.SimulationOutputs
+import com.example.ui.theme.CyanPrimary
+import com.example.ui.theme.EmeraldHydrogen
+import com.example.ui.theme.HydroViolet
+import com.example.ui.theme.OtecCoral
+import com.example.ui.theme.SolarAmber
+import kotlin.math.roundToInt
+
+@Composable
+fun ImpactScreen(
+    outputs: SimulationOutputs,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "BENCHMARKS, BENEFITS & GOVERNANCE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "System Impact & Real-World Guardrails",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Text(
+                    text = "Live simulator values benchmarked against Phase-1 target ranges, core ecosystem benefits, and engineering realities.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Phase-1 Target vs Live Simulator Table
+        item {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Phase-1 Targets vs. Current Simulation",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    BenchmarkRow(
+                        label = "Renewable Output",
+                        target = "200–800 MW",
+                        live = "${outputs.totalRenewableMw.roundToInt()} MW",
+                        accent = CyanPrimary,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BenchmarkRow(
+                        label = "SWRO Desalination",
+                        target = "50–200 MGD",
+                        live = "${String.format("%.1f", outputs.actualDesalMgd)} MGD",
+                        accent = EmeraldHydrogen,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BenchmarkRow(
+                        label = "Green Hydrogen",
+                        target = "10k–50k kg/day",
+                        live = "${String.format("%,d", outputs.actualHydrogenKgDay.roundToInt())} kg/d",
+                        accent = EmeraldHydrogen,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BenchmarkRow(
+                        label = "Gravity Hydro Storage",
+                        target = "0.5–5.0 GWh",
+                        live = "${String.format("%.2f", outputs.storageCapacityMwh / 1000f)} GWh",
+                        accent = HydroViolet,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BenchmarkRow(
+                        label = "OTEC Baseload",
+                        target = "50–200 MW",
+                        live = "${outputs.otecNetMw.roundToInt()} MW net",
+                        accent = OtecCoral,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BenchmarkRow(
+                        label = "Cloud Tower Research",
+                        target = "Pilot Scale",
+                        live = if (outputs.cloudResearchMw > 0f) "${String.format("%.1f", outputs.cloudResearchMw)} MW Active" else "Standby",
+                        accent = SolarAmber,
+                    )
+                }
+            }
+        }
+
+        // 8 Key Benefits
+        item {
+            Text(
+                text = "Key Ecosystem Benefits",
+                style = MaterialTheme.typography.titleLarge,
+            )
+        }
+        items(MegasystemData.benefits, key = { it.id }) { benefit ->
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = benefitIcon(benefit.id),
+                            contentDescription = benefit.title,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = benefit.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = benefit.metricHighlight,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldHydrogen,
+                            )
+                        }
+                        Text(
+                            text = benefit.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Real-World Considerations
+        item {
+            Text(
+                text = "Real-World Considerations",
+                style = MaterialTheme.typography.titleLarge,
+            )
+        }
+        items(MegasystemData.considerations) { item ->
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Engineering,
+                            contentDescription = null,
+                            tint = SolarAmber,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = item.category.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SolarAmber,
+                        )
+                    }
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = item.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(8.dp)) }
+    }
+}
+
+@Composable
+private fun BenchmarkRow(
+    label: String,
+    target: String,
+    live: String,
+    accent: androidx.compose.ui.graphics.Color,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = "Phase 1: $target",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = live,
+            style = MaterialTheme.typography.labelLarge,
+            color = accent,
+        )
+    }
+}
+
+private fun benefitIcon(id: String): ImageVector = when (id) {
+    "clean_energy" -> Icons.Filled.Bolt
+    "fresh_water" -> Icons.Filled.WaterDrop
+    "green_hydrogen" -> Icons.Filled.Science
+    "grid_stability" -> Icons.Filled.BatteryChargingFull
+    "marine_restoration" -> Icons.Filled.Eco
+    "drought_resilience" -> Icons.Filled.Shield
+    "climate_research" -> Icons.Filled.Cloud
+    else -> Icons.Filled.Workspaces
+}
