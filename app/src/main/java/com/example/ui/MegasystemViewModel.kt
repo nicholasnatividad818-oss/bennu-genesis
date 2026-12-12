@@ -72,6 +72,16 @@ class MegasystemViewModel : ViewModel() {
         }
     }
 
+    /** Restores simulator inputs, e.g. from a scenario saved in Firestore. */
+    fun loadSimulationInputs(inputs: SimulationInputs) {
+        _uiState.update {
+            it.copy(
+                simulationInputs = inputs,
+                simulationOutputs = MegasystemPhysicsEngine.simulate(inputs),
+            )
+        }
+    }
+
     fun applySitePreset(preset: CoastalSitePreset) {
         val nextSite = MegasystemData.presetSite(preset)
         _uiState.update {

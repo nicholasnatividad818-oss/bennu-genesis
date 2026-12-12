@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Eco
@@ -50,6 +51,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.MegasystemViewModel
+import com.example.ui.account.AccountScreen
+import com.example.ui.account.AccountViewModel
+import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.AuthViewModel
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.LaunchedEffect
 import com.example.ui.components.SubsystemDetailSheet
 import com.example.ui.screens.BlueprintScreen
 import com.example.ui.screens.FeasibilityScreen
@@ -78,13 +85,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val viewModel: MegasystemViewModel = viewModel()
+            val authViewModel: AuthViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val user by authViewModel.user.collectAsStateWithLifecycle()
 
             BennuGenesisTheme(darkTheme = uiState.isDarkTheme) {
-                BennuGenesisApp(
-                    viewModel = viewModel,
-                    isDarkTheme = uiState.isDarkTheme,
-                )
+                if (user == null) {
+                    AuthScreen(viewModel = authViewModel)
+                } else {
+                    BennuGenesisApp(
+                        viewModel = viewModel,
+                        authViewModel = authViewModel,
+                        isDarkTheme = uiState.isDarkTheme,
+                    )
+                }
             }
         }
     }
@@ -94,9 +108,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun BennuGenesisApp(
     viewModel: MegasystemViewModel,
+    authViewModel: AuthViewModel,
     isDarkTheme: Boolean,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val user by authViewModel.user.collectAsStateWithLifecycle()
+    val accountViewModel: AccountViewModel = viewModel()
+    val context = LocalContext.current
+    LaunchedEffect(user?.uid) { accountViewModel.bind(user?.uid) }
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -127,6 +146,12 @@ fun BennuGenesisApp(
                         )
                     },
                     actions = {
+                        IconButton(
+                            onClick = { navigateTo("account") },
+                            modifier = Modifier.testTag("account_button"),
+                        ) {
+                            Icon(Icons.Filled.AccountCircle, contentDescription = "Account and saved scenarios")
+                        }
                         IconButton(
                             onClick = { viewModel.toggleTheme() },
                             modifier = Modifier.testTag("toggle_theme_button"),
@@ -224,6 +249,20 @@ fun BennuGenesisApp(
                         }
                         composable("impact") {
                             ImpactScreen(outputs = uiState.simulationOutputs)
+                        }
+                        composable("account") {
+                            user?.let { signedIn ->
+                                AccountScreen(
+                                    user = signedIn,
+                                    viewModel = accountViewModel,
+                                    currentInputs = uiState.simulationInputs,
+                                    onLoadScenario = { inputs ->
+                                        viewModel.loadSimulationInputs(inputs)
+                                        navigateTo("simulator")
+                                    },
+                                    onSignOut = { authViewModel.signOut(context) },
+                                )
+                            }
                         }
                     }
                 }
