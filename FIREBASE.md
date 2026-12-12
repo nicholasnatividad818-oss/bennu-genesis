@@ -7,6 +7,7 @@
 | Config file | `app/google-services.json` |
 | Auth providers | Email/Password, Google, Phone |
 | Firestore | Enterprise edition, database `bennu-ocean`, location `nam5`, real-time updates on |
+| App Check | Play Integrity (release builds), debug provider (debug builds); enforcement **off** |
 | Analytics | Google Analytics for Firebase (`firebase-analytics`), screen views for every screen |
 
 ## Code map
@@ -22,6 +23,15 @@
 
 To watch events live, run `adb shell setprop debug.firebase.analytics.app com.aistudio.bennugenesis.rxkmtv` with a debug build connected, then open Analytics → DebugView:
 https://console.firebase.google.com/u/0/project/bennu-genesis/analytics/app/android:com.aistudio.bennugenesis.rxkmtv/debugview
+
+## App Check
+
+`BennuGenesisApplication` installs App Check at startup: Play Integrity in release builds (`app/src/release/.../AppCheckSetup.kt`) and the debug provider in debug builds (`app/src/debug/.../AppCheckSetup.kt`).
+
+To turn it on safely:
+1. Add the release/app-signing **SHA-256** to the Android app (see "signing-key fingerprints" below), link the app in Play Console → App integrity, then register **Play Integrity** for the app in Firebase console → App Check → Apps.
+2. Run a debug build, copy the debug token App Check prints to Logcat, and add it under App Check → Apps → Manage debug tokens. Never commit that token.
+3. Watch App Check → APIs → Cloud Firestore / Authentication metrics until almost all requests are verified, **then** click Enforce. Enforcing earlier will block users of older or debug builds.
 
 ## Data model (enforced by `firestore.rules`)
 
