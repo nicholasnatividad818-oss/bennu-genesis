@@ -7,6 +7,7 @@
 | Config file | `app/google-services.json` |
 | Auth providers | Email/Password, Google, Phone |
 | Firestore | Enterprise edition, database `bennu-ocean`, location `nam5`, real-time updates on |
+| Analytics | Google Analytics for Firebase (`firebase-analytics`), screen views for every screen |
 
 ## Code map
 
@@ -14,6 +15,13 @@
 - `app/src/main/java/com/example/data/UserRepository.kt` — Firestore access to the `bennu-ocean` database.
 - `app/src/main/java/com/example/ui/auth/` — sign-in screen and its ViewModel. The app shows it until a user is signed in.
 - `app/src/main/java/com/example/ui/account/` — account screen (top-bar person icon): profile, save/load/delete simulator scenarios, sign out.
+
+## Analytics
+
+`MainActivity.kt` logs a `screen_view` for each screen: `sign_in`, the NavHost routes (`blueprint`, `simulator`, `feasibility`, `impact`, `account`) and `subsystem_detail`. Firebase also logs its automatic events (first_open, session_start and others). The screen list is in `analytics/firebase_analytics_screens_plan.md`.
+
+To watch events live, run `adb shell setprop debug.firebase.analytics.app com.aistudio.bennugenesis.rxkmtv` with a debug build connected, then open Analytics → DebugView:
+https://console.firebase.google.com/u/0/project/bennu-genesis/analytics/app/android:com.aistudio.bennugenesis.rxkmtv/debugview
 
 ## Data model (enforced by `firestore.rules`)
 
