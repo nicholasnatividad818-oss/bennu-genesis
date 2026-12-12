@@ -1,0 +1,55 @@
+{
+  "entities": {
+    "SavedScenario": {
+      "title": "SavedScenario",
+      "description": "A user-saved Bennu Ocean Genesis coastal engineering simulation snapshot with physics and economic telemetry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the scenario owner." },
+        "name": { "type": "string", "description": "Scenario display name (1-80 chars)." },
+        "siteName": { "type": "string", "description": "Coastal site or buoy name (1-80 chars)." },
+        "notes": { "type": "string", "description": "Optional engineering notes (0-300 chars)." },
+        "windSpeedMs": { "type": "number" },
+        "solarIrradianceWm2": { "type": "number" },
+        "waveHeightM": { "type": "number" },
+        "surfaceTempC": { "type": "number" },
+        "deepTempC": { "type": "number" },
+        "reservoirHeadM": { "type": "number" },
+        "windInstalledMw": { "type": "number" },
+        "solarInstalledMw": { "type": "number" },
+        "waveInstalledMw": { "type": "number" },
+        "otecInstalledMw": { "type": "number" },
+        "storageCapacityMwh": { "type": "number" },
+        "gridDemandMw": { "type": "number" },
+        "targetDesalMgd": { "type": "number" },
+        "targetHydrogenKgDay": { "type": "number" },
+        "cloudResearchEnabled": { "type": "boolean" },
+        "totalRenewableMw": { "type": "number" },
+        "actualDesalMgd": { "type": "number" },
+        "actualHydrogenKgDay": { "type": "number" },
+        "estimatedCapexBillions": { "type": "number" },
+        "lcoeUsdPerMwh": { "type": "number" },
+        "lcowUsdPerM3": { "type": "number" },
+        "lcohUsdPerKg": { "type": "number" },
+        "annualReliabilityPct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId", "name", "siteName", "notes",
+        "windSpeedMs", "solarIrradianceWm2", "waveHeightM", "surfaceTempC", "deepTempC", "reservoirHeadM",
+        "windInstalledMw", "solarInstalledMw", "waveInstalledMw", "otecInstalledMw", "storageCapacityMwh",
+        "gridDemandMw", "targetDesalMgd", "targetHydrogenKgDay", "cloudResearchEnabled",
+        "totalRenewableMw", "actualDesalMgd", "actualHydrogenKgDay",
+        "estimatedCapexBillions", "lcoeUsdPerMwh", "lcowUsdPerM3", "lcohUsdPerKg", "annualReliabilityPct",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/scenarios/{scenarioId}": {
+      "schema": { "$ref": "#/entities/SavedScenario" },
+      "description": "User-isolated saved engineering scenarios for side-by-side comparison and sync."
+    }
+  }
+}

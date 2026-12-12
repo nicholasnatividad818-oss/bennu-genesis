@@ -3,7 +3,9 @@
     <string name="app_name">Bennu Genesis</string>
     <string name="blueprint_content_desc">Bennu Ocean Genesis coastal megasystem architectural blueprint</string>
     <string name="nav_blueprint">Blueprint</string>
-    <string name="nav_simulator">Simulator</string>
-    <string name="nav_feasibility">Site Check</string>
+    <string name="nav_simulator">Simulate</string>
+    <string name="nav_feasibility">Site</string>
+    <string name="nav_vault">Vault</string>
+    <string name="nav_advisor">Advisor</string>
     <string name="nav_impact">Impact</string>
 </resources>

@@ -24,10 +24,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -419,6 +421,7 @@ fun LabeledSlider(
 fun SubsystemDetailSheet(
     subsystem: SubsystemSpec,
     liveTelemetrySummary: String?,
+    onTuneInSimulator: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -565,6 +568,21 @@ fun SubsystemDetailSheet(
                         }
                     }
                 }
+            }
+
+            Button(
+                onClick = onTuneInSimulator,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tune_in_simulator_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Tune,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Tune Parameters in Simulator")
             }
         }
     }

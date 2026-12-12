@@ -1,176 +1,109 @@
 rules_version = '2';
-
-// ===============================================================
-// Assumed Data Model
-// ===============================================================
-//
-// Collection: users
-// Document ID: {uid} (Firebase Auth UID of the owner)
-// Contains PII (email, phone) -> readable and writable ONLY by the owner.
-// Fields:
-//   - uid: string (required, immutable, == document ID)
-//   - displayName: string | null (optional, <= 100 chars)
-//   - email: string | null (optional, must match auth token email)
-//   - phoneNumber: string | null (optional, must match auth token phone_number)
-//   - photoUrl: string | null (optional, https URL, <= 2048 chars)
-//   - providers: list<string> (required, <= 10 items, each <= 40 chars)
-//   - createdAt: timestamp (required, server time on create, immutable)
-//   - lastSignInAt: timestamp (required, server time on every write)
-//
-// Subcollection: users/{uid}/scenarios
-// Document ID: auto-generated
-// Fields:
-//   - uid: string (required, immutable, == parent user ID)
-//   - name: string (required, 1-80 chars)
-//   - inputs: map (required, exactly the 17 SimulationInputs fields below)
-//       preset: string enum; 15 numeric fields; cloudResearchEnabled: bool
-//   - createdAt: timestamp (required, server time on create, immutable)
-// Scenarios are create/read/delete only (no updates in the app).
-//
-// Queries used by the app:
-//   users/{uid}                         get
-//   users/{uid}/scenarios               orderBy(createdAt desc).limit(50)
-//
-// Everything else is denied.
-// ===============================================================
-
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
 
-    // ---------------------------------------------------------------
-    // Helper Functions
-    // ---------------------------------------------------------------
-    function isAuthenticated() {
+    function isSignedIn() {
       return request.auth != null;
     }
 
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
       return request.resource.data;
     }
 
-    function hasOnlyAllowedFields(fields) {
-      return incoming().keys().hasOnly(fields);
+    function existing() {
+      return resource.data;
     }
 
-    function hasRequiredFields(fields) {
-      return incoming().keys().hasAll(fields);
+    function isNumInRange(v, minVal, maxVal) {
+      return v is number && v >= minVal && v <= maxVal;
     }
 
-    function isOptionalStringOrNull(field, maxLen) {
-      return !(field in incoming()) || incoming()[field] == null ||
-        (incoming()[field] is string && incoming()[field].size() <= maxLen);
+    function isValidScenario(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 80 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             isNumInRange(data.windSpeedMs, 0, 25) &&
+             isNumInRange(data.solarIrradianceWm2, 0, 1100) &&
+             isNumInRange(data.waveHeightM, 0.3, 5.5) &&
+             isNumInRange(data.surfaceTempC, 15, 34) &&
+             isNumInRange(data.deepTempC, 2, 12) &&
+             isNumInRange(data.reservoirHeadM, 50, 600) &&
+             isNumInRange(data.windInstalledMw, 50, 600) &&
+             isNumInRange(data.solarInstalledMw, 50, 400) &&
+             isNumInRange(data.waveInstalledMw, 0, 100) &&
+             isNumInRange(data.otecInstalledMw, 0, 300) &&
+             isNumInRange(data.storageCapacityMwh, 200, 6000) &&
+             isNumInRange(data.gridDemandMw, 10, 600) &&
+             isNumInRange(data.targetDesalMgd, 10, 300) &&
+             isNumInRange(data.targetHydrogenKgDay, 1000, 80000) &&
+             data.cloudResearchEnabled is bool &&
+             isNumInRange(data.totalRenewableMw, 0, 2500) &&
+             isNumInRange(data.actualDesalMgd, 0, 400) &&
+             isNumInRange(data.actualHydrogenKgDay, 0, 100000) &&
+             isNumInRange(data.estimatedCapexBillions, 0, 50) &&
+             isNumInRange(data.lcoeUsdPerMwh, 0, 1000) &&
+             isNumInRange(data.lcowUsdPerM3, 0, 50) &&
+             isNumInRange(data.lcohUsdPerKg, 0, 50) &&
+             isNumInRange(data.annualReliabilityPct, 0, 100);
     }
 
-    function isValidStringList(list, maxItems, maxLen) {
-      return list is list && list.size() <= maxItems &&
-        (list.size() == 0 || (list[0] is string && list[0].size() <= maxLen)) &&
-        (list.size() <= 1 || (list[1] is string && list[1].size() <= maxLen)) &&
-        (list.size() <= 2 || (list[2] is string && list[2].size() <= maxLen)) &&
-        (list.size() <= 3 || (list[3] is string && list[3].size() <= maxLen)) &&
-        (list.size() <= 4 || (list[4] is string && list[4].size() <= maxLen)) &&
-        (list.size() <= 5 || (list[5] is string && list[5].size() <= maxLen)) &&
-        (list.size() <= 6 || (list[6] is string && list[6].size() <= maxLen)) &&
-        (list.size() <= 7 || (list[7] is string && list[7].size() <= maxLen)) &&
-        (list.size() <= 8 || (list[8] is string && list[8].size() <= maxLen)) &&
-        (list.size() <= 9 || (list[9] is string && list[9].size() <= maxLen));
-    }
-
-    function inRange(value, lo, hi) {
-      return value is number && value >= lo && value <= hi;
-    }
-
-    // ---------------------------------------------------------------
-    // Domain Validators (used by both create and update)
-    // ---------------------------------------------------------------
-    function isValidUserProfile(userId) {
-      let d = incoming();
-      return hasOnlyAllowedFields(['uid', 'displayName', 'email', 'phoneNumber', 'photoUrl',
-                                   'providers', 'createdAt', 'lastSignInAt']) &&
-        hasRequiredFields(['uid', 'providers', 'createdAt', 'lastSignInAt']) &&
-        d.uid == userId &&
-        isOptionalStringOrNull('displayName', 100) &&
-        // Email / phone may only mirror what Firebase Auth verified for this user.
-        (!('email' in d) || d.email == null || d.email == request.auth.token.email) &&
-        (!('phoneNumber' in d) || d.phoneNumber == null || d.phoneNumber == request.auth.token.phone_number) &&
-        (!('photoUrl' in d) || d.photoUrl == null ||
-          (d.photoUrl is string && d.photoUrl.size() <= 2048 && d.photoUrl.matches('^https://.*'))) &&
-        isValidStringList(d.providers, 10, 40) &&
-        d.createdAt is timestamp &&
-        d.lastSignInAt == request.time;
-    }
-
-    function isValidSimulationInputs(i) {
-      return i is map &&
-        i.keys().hasOnly(['preset', 'windSpeedMs', 'solarIrradianceWm2', 'waveHeightM', 'surfaceTempC',
-                          'deepTempC', 'reservoirHeadM', 'windInstalledMw', 'solarInstalledMw',
-                          'waveInstalledMw', 'otecInstalledMw', 'storageCapacityMwh', 'initialStoragePct',
-                          'gridDemandMw', 'targetDesalMgd', 'targetHydrogenKgDay', 'cloudResearchEnabled']) &&
-        i.keys().hasAll(['preset', 'windSpeedMs', 'solarIrradianceWm2', 'waveHeightM', 'surfaceTempC',
-                         'deepTempC', 'reservoirHeadM', 'windInstalledMw', 'solarInstalledMw',
-                         'waveInstalledMw', 'otecInstalledMw', 'storageCapacityMwh', 'initialStoragePct',
-                         'gridDemandMw', 'targetDesalMgd', 'targetHydrogenKgDay', 'cloudResearchEnabled']) &&
-        i.preset in ['BALANCED_COASTAL', 'PEAK_SOLAR_SURPLUS', 'EVENING_PEAK', 'CALM_DROUGHT_STRESS', 'CUSTOM'] &&
-        // Generous bounds around the simulator slider ranges.
-        inRange(i.windSpeedMs, 0, 50) &&
-        inRange(i.solarIrradianceWm2, 0, 1500) &&
-        inRange(i.waveHeightM, 0, 20) &&
-        inRange(i.surfaceTempC, -5, 45) &&
-        inRange(i.deepTempC, -5, 30) &&
-        inRange(i.reservoirHeadM, 0, 2000) &&
-        inRange(i.windInstalledMw, 0, 5000) &&
-        inRange(i.solarInstalledMw, 0, 5000) &&
-        inRange(i.waveInstalledMw, 0, 1000) &&
-        inRange(i.otecInstalledMw, 0, 2000) &&
-        inRange(i.storageCapacityMwh, 0, 50000) &&
-        inRange(i.initialStoragePct, 0, 100) &&
-        inRange(i.gridDemandMw, 0, 5000) &&
-        inRange(i.targetDesalMgd, 0, 1000) &&
-        inRange(i.targetHydrogenKgDay, 0, 500000) &&
-        i.cloudResearchEnabled is bool;
-    }
-
-    function isValidScenario(userId) {
-      let d = incoming();
-      return hasOnlyAllowedFields(['uid', 'name', 'inputs', 'createdAt']) &&
-        hasRequiredFields(['uid', 'name', 'inputs', 'createdAt']) &&
-        d.uid == userId &&
-        d.name is string && d.name.size() >= 1 && d.name.size() <= 80 &&
-        isValidSimulationInputs(d.inputs) &&
-        d.createdAt == request.time;
-    }
-
-    // ---------------------------------------------------------------
-    // Rules
-    // ---------------------------------------------------------------
-    match /users/{userId} {
-      allow read: if isOwner(userId);
+    match /users/{userId}/scenarios/{scenarioId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(scenarioId);
 
       allow create: if isOwner(userId) &&
-        isValidUserProfile(userId) &&
-        incoming().createdAt == request.time;
+                       isValidId(scenarioId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'siteName', 'notes',
+                         'windSpeedMs', 'solarIrradianceWm2', 'waveHeightM',
+                         'surfaceTempC', 'deepTempC', 'reservoirHeadM',
+                         'windInstalledMw', 'solarInstalledMw', 'waveInstalledMw',
+                         'otecInstalledMw', 'storageCapacityMwh',
+                         'gridDemandMw', 'targetDesalMgd', 'targetHydrogenKgDay',
+                         'cloudResearchEnabled', 'totalRenewableMw', 'actualDesalMgd',
+                         'actualHydrogenKgDay', 'estimatedCapexBillions', 'lcoeUsdPerMwh',
+                         'lcowUsdPerM3', 'lcohUsdPerKg', 'annualReliabilityPct',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'siteName', 'notes',
+                         'windSpeedMs', 'solarIrradianceWm2', 'waveHeightM',
+                         'surfaceTempC', 'deepTempC', 'reservoirHeadM',
+                         'windInstalledMw', 'solarInstalledMw', 'waveInstalledMw',
+                         'otecInstalledMw', 'storageCapacityMwh',
+                         'gridDemandMw', 'targetDesalMgd', 'targetHydrogenKgDay',
+                         'cloudResearchEnabled', 'totalRenewableMw', 'actualDesalMgd',
+                         'actualHydrogenKgDay', 'estimatedCapexBillions', 'lcoeUsdPerMwh',
+                         'lcowUsdPerM3', 'lcohUsdPerKg', 'annualReliabilityPct',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidScenario(incoming());
 
       allow update: if isOwner(userId) &&
-        isValidUserProfile(userId) &&
-        incoming().uid == resource.data.uid &&
-        incoming().createdAt == resource.data.createdAt;
+                       isValidId(scenarioId) &&
+                       isValidScenario(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'notes', 'updatedAt']);
 
-      allow delete: if isOwner(userId);
-
-      match /scenarios/{scenarioId} {
-        allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidScenario(userId);
-        allow delete: if isOwner(userId);
-        // No updates: scenarios are immutable snapshots.
-      }
-    }
-
-    // Default deny for everything else.
-    match /{document=**} {
-      allow read, write: if false;
+      allow delete: if isOwner(userId) && isValidId(scenarioId);
     }
   }
 }

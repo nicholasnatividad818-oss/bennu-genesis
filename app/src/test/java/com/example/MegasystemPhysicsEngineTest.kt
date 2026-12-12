@@ -70,4 +70,46 @@ class MegasystemPhysicsEngineTest {
         )
         assertTrue(kona.overallScore > socal.overallScore)
     }
+
+    @Test
+    fun `realistic economics and carbon avoidance stay within physical phase 1 ranges`() {
+        val inputs = MegasystemData.presetInputs(SimulationPreset.BALANCED_COASTAL)
+        val out = MegasystemPhysicsEngine.simulate(inputs)
+
+        // Integrated Phase-1 system ~ $2.5B - $6.5B
+        assertTrue(out.estimatedCapexBillions in 2.0f..7.0f)
+        // LCOE ~ $45 - $160 / MWh
+        assertTrue(out.lcoeUsdPerMwh in 35f..180f)
+        // SWRO LCOW ~ $0.60 - $2.20 / m3
+        assertTrue(out.lcowUsdPerM3 in 0.50f..2.50f)
+        // Green H2 LCOH ~ $2.50 - $7.50 / kg
+        assertTrue(out.lcohUsdPerKg in 2.0f..8.5f)
+        // Significant annual CO2 avoidance (> 500,000 t/yr)
+        assertTrue(out.co2AvoidedTonnesYr > 500_000f)
+
+        val report = MegasystemPhysicsEngine.evaluateSite(
+            MegasystemData.presetSite(CoastalSitePreset.HAWAII_KONA),
+        )
+        val brief = MegasystemPhysicsEngine.buildEngineeringBrief(
+            inputs = inputs,
+            outputs = out,
+            feasibilityInputs = MegasystemData.presetSite(CoastalSitePreset.HAWAII_KONA),
+            report = report,
+        )
+        assertTrue(brief.contains("BENNU OCEAN GENESIS"))
+        assertTrue(brief.contains("Est. Phase-1 CapEx"))
+        assertTrue(brief.contains("12-Month Stress Test"))
+    }
+
+    @Test
+    fun `twelve month seasonal stress test computes 12 monthly points and reliability metrics`() {
+        val inputs = MegasystemData.presetInputs(SimulationPreset.BALANCED_COASTAL)
+        val seasonal = MegasystemPhysicsEngine.simulateSeasonalStress(inputs)
+
+        assertEquals(12, seasonal.monthlyPoints.size)
+        assertTrue(seasonal.annualReliabilityPct in 50f..100f)
+        assertTrue(seasonal.waterReliabilityPct in 50f..100f)
+        assertTrue(seasonal.minStorageSocPct in 0f..100f)
+        assertTrue(seasonal.monthlyPoints.sumOf { it.totalGenGwh.toDouble() } > 1000.0)
+    }
 }

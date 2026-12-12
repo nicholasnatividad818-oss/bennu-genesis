@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -59,6 +60,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -84,6 +87,10 @@ fun BlueprintScreen(
     modifier: Modifier = Modifier,
 ) {
     var selectedCategory by remember { mutableStateOf<SubsystemCategory?>(null) }
+
+    BackHandler(enabled = activeFlowStage != null) {
+        onSelectFlowStage(null)
+    }
 
     val activeStageSubsystems = remember(activeFlowStage) {
         activeFlowStage?.let { stageNum ->
@@ -343,27 +350,38 @@ private fun InteractiveBlueprintCard(
 
                         Box(
                             modifier = Modifier
-                                .offset { IntOffset(pinX - 18, pinY - 18) }
-                                .size(36.dp)
+                                .offset {
+                                    val halfTouchPx = 24.dp.roundToPx()
+                                    IntOffset(pinX - halfTouchPx, pinY - halfTouchPx)
+                                }
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (isHighlighted) pinColor.copy(alpha = 0.88f)
-                                    else Color(0xAA0C1A2A),
-                                )
-                                .border(
-                                    width = 1.5.dp,
-                                    color = if (isHighlighted) Color.White else pinColor.copy(alpha = 0.7f),
-                                    shape = CircleShape,
-                                )
                                 .clickable { onHotspotClick(spec.id) }
+                                .semantics { contentDescription = "Inspect ${spec.title}" }
                                 .testTag("hotspot_${spec.id}"),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "${index + 1}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isHighlighted) Color(0xFF060E18) else Color.White,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isHighlighted) pinColor.copy(alpha = 0.88f)
+                                        else Color(0xAA0C1A2A),
+                                    )
+                                    .border(
+                                        width = 1.5.dp,
+                                        color = if (isHighlighted) Color.White else pinColor.copy(alpha = 0.7f),
+                                        shape = CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "${index + 1}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isHighlighted) Color(0xFF060E18) else Color.White,
+                                )
+                            }
                         }
                     }
                 }
@@ -540,5 +558,14 @@ fun liveOutputForSubsystem(id: String, outputs: SimulationOutputs): String = whe
     }
     "lower_reservoir" -> "${String.format("%.2f", outputs.reservoirVolumeMillionM3)}M m³"
     "nutrient_outflow" -> "+${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt"
+    else -> ""
+}
+
+fun liveFlowStageMetric(stepNumber: Int, outputs: SimulationOutputs): String = when (stepNumber) {
+    1 -> "${outputs.totalRenewableMw.roundToInt()} MW Harvested"
+    2 -> "${outputs.totalDemandMw.roundToInt()} MW Dispatched"
+    3 -> "${String.format("%.1f", outputs.actualDesalMgd)} MGD Fresh Water"
+    4 -> "${String.format("%.2f", outputs.currentStoredMwh / 1000f)} GWh • ${(outputs.actualHydrogenKgDay / 1000f).let { String.format("%.1f", it) }} t/d H₂"
+    5 -> "${outputs.gridExportMw.roundToInt()} MW Export • +${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt"
     else -> ""
 }

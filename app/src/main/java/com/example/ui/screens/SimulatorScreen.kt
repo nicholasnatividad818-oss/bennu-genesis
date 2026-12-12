@@ -17,8 +17,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Eco
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -39,13 +44,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.model.CoastalBuoyStation
+import com.example.model.LiveBuoyReading
 import com.example.model.SimulationInputs
 import com.example.model.SimulationOutputs
 import com.example.model.SimulationPreset
+import com.example.ui.BuoyUiState
 import com.example.ui.components.DiurnalPowerChart
 import com.example.ui.components.GenerationMixBar
 import com.example.ui.components.LabeledSlider
+import com.example.ui.components.LiveBuoyTelemetryCard
 import com.example.ui.components.MetricCard
+import com.example.ui.components.SeasonalStressCard
 import com.example.ui.theme.CyanPrimary
 import com.example.ui.theme.EmeraldHydrogen
 import com.example.ui.theme.ErrorRed
@@ -58,11 +68,19 @@ import kotlin.math.roundToInt
 fun SimulatorScreen(
     inputs: SimulationInputs,
     outputs: SimulationOutputs,
+    controlTab: Int,
+    selectedBuoyStation: CoastalBuoyStation,
+    buoyState: BuoyUiState,
+    onSelectBuoyStation: (CoastalBuoyStation) -> Unit,
+    onRefreshBuoy: () -> Unit,
+    onApplyBuoyReading: (LiveBuoyReading) -> Unit,
+    onControlTabChange: (Int) -> Unit,
     onApplyPreset: (SimulationPreset) -> Unit,
     onUpdateInputs: ((SimulationInputs) -> SimulationInputs) -> Unit,
+    onShareBrief: () -> Unit,
+    onExportPdfDossier: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var controlTab by remember { mutableIntStateOf(0) }
     val controlTabs = listOf("Environment", "Phase-1 Sizing", "Dispatch")
 
     LazyColumn(
@@ -109,6 +127,17 @@ fun SimulatorScreen(
                         )
                     }
             }
+        }
+
+        // Live Coastal Buoy Feed (Open-Meteo Marine & Weather)
+        item {
+            LiveBuoyTelemetryCard(
+                selectedStation = selectedBuoyStation,
+                buoyState = buoyState,
+                onSelectStation = onSelectBuoyStation,
+                onRefresh = onRefreshBuoy,
+                onApplyToSimulator = onApplyBuoyReading,
+            )
         }
 
         // Top KPI Grid (2x2)
@@ -221,6 +250,86 @@ fun SimulatorScreen(
             DiurnalPowerChart(hourlyPoints = outputs.hourlyCycle)
         }
 
+        // 12-Month (8,760-Hr) Seasonal Stress-Test Card
+        item {
+            SeasonalStressCard(report = outputs.seasonalStress)
+        }
+
+        // Phase-1 Economics & Carbon Avoidance Card
+        item {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Phase-1 Economics & Carbon Avoidance",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    TelemetryRow(
+                        "Est. Integrated CapEx (25-yr asset life)",
+                        "$${String.format("%.2f", outputs.estimatedCapexBillions)} Billion",
+                        SolarAmber,
+                    )
+                    TelemetryRow(
+                        "Annual Clean Generation",
+                        "${String.format("%,d", outputs.annualEnergyGwh.roundToInt())} GWh/yr",
+                        CyanPrimary,
+                    )
+                    TelemetryRow(
+                        "Levelized Cost of Power (LCOE)",
+                        "$${outputs.lcoeUsdPerMwh.roundToInt()} / MWh",
+                        CyanPrimary,
+                    )
+                    TelemetryRow(
+                        "Levelized Water / Green H₂",
+                        "$${String.format("%.2f", outputs.lcowUsdPerM3)}/m³ • $${String.format("%.2f", outputs.lcohUsdPerKg)}/kg H₂",
+                        EmeraldHydrogen,
+                    )
+                    TelemetryRow(
+                        "Annual CO₂ Displaced (vs. Gas + SMR)",
+                        "${String.format("%,d", (outputs.co2AvoidedTonnesYr / 1000f).roundToInt())} kt CO₂/yr",
+                        EmeraldHydrogen,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = onShareBrief,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sim_share_brief_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = "Share engineering brief",
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                            Text(text = "Share Brief")
+                        }
+                        Button(
+                            onClick = onExportPdfDossier,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sim_export_pdf_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PictureAsPdf,
+                                contentDescription = "Export PDF investor dossier",
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                            Text(text = "PDF Dossier")
+                        }
+                    }
+                }
+            }
+        }
+
         // Interactive Controls Card
         item {
             Surface(
@@ -240,7 +349,7 @@ fun SimulatorScreen(
                         controlTabs.forEachIndexed { index, title ->
                             SegmentedButton(
                                 selected = controlTab == index,
-                                onClick = { controlTab = index },
+                                onClick = { onControlTabChange(index) },
                                 shape = SegmentedButtonDefaults.itemShape(
                                     index = index,
                                     count = controlTabs.size,

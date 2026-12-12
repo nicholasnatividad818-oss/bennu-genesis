@@ -121,7 +121,69 @@ data class SimulationOutputs(
     val otecColdFlowM3s: Float,
     val brineSalinityDeltaPpt: Float,
     val blendedOutflowTempC: Float,
+    // Economics & Carbon Avoidance (Phase-1 Realistic Estimates)
+    val estimatedCapexBillions: Float,
+    val annualEnergyGwh: Float,
+    val lcoeUsdPerMwh: Float,
+    val lcowUsdPerM3: Float,
+    val lcohUsdPerKg: Float,
+    val co2AvoidedTonnesYr: Float,
     val hourlyCycle: List<HourlySimPoint>,
+    val seasonalStress: SeasonalStressReport,
+)
+
+@Keep
+data class MonthlySimPoint(
+    val monthIndex: Int, // 0..11
+    val monthLabel: String,
+    val avgWindMw: Float,
+    val avgSolarMw: Float,
+    val avgWaveMw: Float,
+    val avgOtecMw: Float,
+    val totalGenGwh: Float,
+    val totalLoadGwh: Float,
+    val reliabilityPct: Float,
+    val minSocPct: Float,
+    val curtailedGwh: Float,
+)
+
+@Keep
+data class SeasonalStressReport(
+    val monthlyPoints: List<MonthlySimPoint>,
+    val annualReliabilityPct: Float,
+    val waterReliabilityPct: Float,
+    val minStorageSocPct: Float,
+    val annualCurtailedGwh: Float,
+    val annualGridDeficitHours: Int,
+)
+
+@Keep
+data class CoastalBuoyStation(
+    val id: String,
+    val name: String,
+    val latitude: Double,
+    val longitude: Double,
+    val deepTempC: Float,
+    val cliffHeadM: Float,
+    val note: String,
+)
+
+@Keep
+data class LiveBuoyReading(
+    val stationId: String,
+    val stationName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val windSpeedMs: Float,
+    val solarIrradianceWm2: Float,
+    val airTempC: Float,
+    val waveHeightM: Float,
+    val wavePeriodSec: Float,
+    val seaSurfaceTempC: Float,
+    val deepTempC: Float,
+    val cliffHeadM: Float,
+    val sstEstimated: Boolean,
+    val observedAtIso: String,
 )
 
 enum class CoastalSitePreset(val label: String) {

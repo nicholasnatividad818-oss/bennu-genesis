@@ -1,22 +1,17 @@
 {
-  "auth": {
-    "providers": {
-      "emailPassword": true,
-      "googleSignIn": {
-        "oAuthBrandDisplayName": "Bennu Ocean Genesis",
-        "supportEmail": "nicholasnatividad818@gmail.com",
-        "authorizedRedirectUris": [
-          "https://bennu-genesis.firebaseapp.com/__/auth/handler",
-          "http://localhost"
-        ]
-      }
+  "firestore": [
+    {
+      "database": "ai-studio-android-bennugen-6ff6fcdc-ae6b-4fdc-8003-855c079f6a5b",
+      "rules": "firestore.rules"
     }
-  },
-  "firestore": {
-    "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json",
-    "edition": "enterprise",
-    "database": "bennu-ocean",
-    "location": "nam5"
+  ],
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8085
+    },
+    "ui": {
+      "enabled": false
+    }
   }
 }

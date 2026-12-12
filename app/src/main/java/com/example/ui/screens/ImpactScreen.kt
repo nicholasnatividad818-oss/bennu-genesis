@@ -22,10 +22,14 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Engineering
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Workspaces
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.domain.MegasystemData
 import com.example.model.SimulationOutputs
@@ -49,6 +54,8 @@ import kotlin.math.roundToInt
 @Composable
 fun ImpactScreen(
     outputs: SimulationOutputs,
+    onShareBrief: () -> Unit,
+    onExportPdfDossier: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -68,7 +75,7 @@ fun ImpactScreen(
                     style = MaterialTheme.typography.headlineMedium,
                 )
                 Text(
-                    text = "Live simulator values benchmarked against Phase-1 target ranges, core ecosystem benefits, and engineering realities.",
+                    text = "Live simulator values benchmarked against Phase-1 target ranges, economics, core benefits, and engineering realities.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -126,11 +133,50 @@ fun ImpactScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     BenchmarkRow(
+                        label = "Est. CapEx / CO₂ Avoided",
+                        target = "25-Yr Lifecycle",
+                        live = "$${String.format("%.2f", outputs.estimatedCapexBillions)}B • ${String.format("%,d", (outputs.co2AvoidedTonnesYr / 1000f).roundToInt())} kt/yr",
+                        accent = SolarAmber,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BenchmarkRow(
                         label = "Cloud Tower Research",
                         target = "Pilot Scale",
                         live = if (outputs.cloudResearchMw > 0f) "${String.format("%.1f", outputs.cloudResearchMw)} MW Active" else "Standby",
                         accent = SolarAmber,
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = onShareBrief,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("impact_share_brief_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(text = "  Text Brief")
+                        }
+                        Button(
+                            onClick = onExportPdfDossier,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("impact_export_pdf_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PictureAsPdf,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(text = "  PDF Dossier")
+                        }
+                    }
                 }
             }
         }

@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,15 +14,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material.icons.outlined.Analytics
-import androidx.compose.material.icons.outlined.Eco
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Terrain
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -36,12 +41,17 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -50,24 +60,22 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.BennuPreferencesRepository
+import com.example.export.PdfDossierGenerator
+import com.example.firebase.attemptAutoSignIn
+import com.example.firebase.configureAppCheck
+import com.example.ui.AdvisorViewModel
 import com.example.ui.MegasystemViewModel
-import com.example.ui.account.AccountScreen
-import com.example.ui.account.AccountViewModel
-import com.example.ui.auth.AuthScreen
-import com.example.ui.auth.AuthViewModel
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
-import androidx.navigation.NavController
-import com.google.firebase.analytics.FirebaseAnalytics
 import com.example.ui.components.SubsystemDetailSheet
+import com.example.ui.screens.AdvisorScreen
 import com.example.ui.screens.BlueprintScreen
 import com.example.ui.screens.FeasibilityScreen
 import com.example.ui.screens.ImpactScreen
 import com.example.ui.screens.SimulatorScreen
+import com.example.ui.screens.VaultScreen
 import com.example.ui.screens.liveOutputForSubsystem
 import com.example.ui.theme.BennuGenesisTheme
+import com.google.firebase.FirebaseApp
 
 private data class NavDestinationItem(
     val route: String,
@@ -80,76 +88,85 @@ private val navItems = listOf(
     NavDestinationItem("blueprint", R.string.nav_blueprint, Icons.Filled.Map, Icons.Outlined.Map),
     NavDestinationItem("simulator", R.string.nav_simulator, Icons.Filled.Analytics, Icons.Outlined.Analytics),
     NavDestinationItem("feasibility", R.string.nav_feasibility, Icons.Filled.Terrain, Icons.Outlined.Terrain),
-    NavDestinationItem("impact", R.string.nav_impact, Icons.Filled.Eco, Icons.Outlined.Eco),
+    NavDestinationItem("vault", R.string.nav_vault, Icons.Filled.Cloud, Icons.Outlined.Cloud),
+    NavDestinationItem("advisor", R.string.nav_advisor, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
 )
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure App Check with launch intent before any UI, ViewModels, or Firebase operations.
+        configureAppCheck(this, intent)
+
         enableEdgeToEdge()
         setContent {
-            val viewModel: MegasystemViewModel = viewModel()
-            val authViewModel: AuthViewModel = viewModel()
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            val user by authViewModel.user.collectAsStateWithLifecycle()
-
             val context = LocalContext.current
-            val firebaseAnalytics = remember(context) { FirebaseAnalytics.getInstance(context) }
+            val repository = remember(context) { BennuPreferencesRepository(context.applicationContext) }
+            val viewModel: MegasystemViewModel = viewModel(
+                factory = MegasystemViewModel.Factory(repository),
+            )
+            val advisorViewModel: AdvisorViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-            // Log the sign-in gate as its own screen while no one is signed in.
-            // https://firebase.google.com/docs/analytics/screenviews#kotlin
-            LaunchedEffect(user == null) {
-                if (user == null) firebaseAnalytics.logScreenView("sign_in")
-            }
-
-            BennuGenesisTheme(darkTheme = uiState.isDarkTheme) {
-                if (user == null) {
-                    AuthScreen(viewModel = authViewModel)
-                } else {
-                    BennuGenesisApp(
-                        viewModel = viewModel,
-                        authViewModel = authViewModel,
-                        isDarkTheme = uiState.isDarkTheme,
+            LaunchedEffect(Unit) {
+                if (FirebaseApp.getApps(context).isNotEmpty()) {
+                    val credentialManager = CredentialManager.create(context)
+                    attemptAutoSignIn(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = {},
+                        onUnauthenticated = {},
+                        scope = this,
                     )
                 }
             }
+
+            BennuGenesisTheme(darkTheme = uiState.isDarkTheme) {
+                BennuGenesisApp(
+                    viewModel = viewModel,
+                    advisorViewModel = advisorViewModel,
+                    isDarkTheme = uiState.isDarkTheme,
+                    onShareBrief = { shareTextBrief(context, viewModel.buildShareBrief()) },
+                    onExportPdfDossier = {
+                        val current = viewModel.uiState.value
+                        PdfDossierGenerator.sharePdfDossier(
+                            context = context,
+                            siteName = current.activeSiteName,
+                            inputs = current.simulationInputs,
+                            outputs = current.simulationOutputs,
+                            feasibilityInputs = current.feasibilityInputs,
+                            report = current.feasibilityReport,
+                        )
+                    },
+                )
+            }
         }
     }
+}
+
+private fun shareTextBrief(context: Context, text: String) {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Bennu Ocean Genesis — Engineering Brief")
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    val chooser = Intent.createChooser(sendIntent, "Share Engineering Brief")
+    context.startActivity(chooser)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BennuGenesisApp(
     viewModel: MegasystemViewModel,
-    authViewModel: AuthViewModel,
+    advisorViewModel: AdvisorViewModel = viewModel(),
     isDarkTheme: Boolean,
+    onShareBrief: () -> Unit = {},
+    onExportPdfDossier: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val user by authViewModel.user.collectAsStateWithLifecycle()
-    val accountViewModel: AccountViewModel = viewModel()
-    val context = LocalContext.current
-    LaunchedEffect(user?.uid) { accountViewModel.bind(user?.uid) }
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-
-    val firebaseAnalytics = remember(context) { FirebaseAnalytics.getInstance(context) }
-
-    // Compose navigation isn't tracked automatically, so log each NavHost destination.
-    // https://firebase.google.com/docs/analytics/screenviews#kotlin
-    DisposableEffect(navController) {
-        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
-            firebaseAnalytics.logScreenView(destination.route ?: "unknown")
-        }
-        navController.addOnDestinationChangedListener(listener)
-        onDispose { navController.removeOnDestinationChangedListener(listener) }
-    }
-
-    // The subsystem detail sheet overlays the current screen; log it when it opens.
-    // https://firebase.google.com/docs/analytics/screenviews#kotlin
-    LaunchedEffect(uiState.selectedSubsystem?.id) {
-        uiState.selectedSubsystem?.let { firebaseAnalytics.logScreenView("subsystem_detail") }
-    }
 
     val navigateTo: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -174,14 +191,28 @@ fun BennuGenesisApp(
                             text = "BENNU OCEAN GENESIS",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
                     actions = {
                         IconButton(
-                            onClick = { navigateTo("account") },
-                            modifier = Modifier.testTag("account_button"),
+                            onClick = onExportPdfDossier,
+                            modifier = Modifier.testTag("export_pdf_button"),
                         ) {
-                            Icon(Icons.Filled.AccountCircle, contentDescription = "Account and saved scenarios")
+                            Icon(
+                                imageVector = Icons.Filled.PictureAsPdf,
+                                contentDescription = "Export PDF investor dossier",
+                            )
+                        }
+                        IconButton(
+                            onClick = onShareBrief,
+                            modifier = Modifier.testTag("share_brief_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = "Share engineering brief",
+                            )
                         }
                         IconButton(
                             onClick = { viewModel.toggleTheme() },
@@ -214,7 +245,12 @@ fun BennuGenesisApp(
                                         contentDescription = stringResource(item.labelRes),
                                     )
                                 },
-                                label = { Text(stringResource(item.labelRes)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(item.labelRes),
+                                        maxLines = 1,
+                                    )
+                                },
                                 modifier = Modifier.testTag("nav_${item.route}"),
                             )
                         }
@@ -242,7 +278,12 @@ fun BennuGenesisApp(
                                         contentDescription = stringResource(item.labelRes),
                                     )
                                 },
-                                label = { Text(stringResource(item.labelRes)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(item.labelRes),
+                                        maxLines = 1,
+                                    )
+                                },
                                 modifier = Modifier.testTag("rail_${item.route}"),
                             )
                         }
@@ -266,8 +307,17 @@ fun BennuGenesisApp(
                             SimulatorScreen(
                                 inputs = uiState.simulationInputs,
                                 outputs = uiState.simulationOutputs,
+                                controlTab = uiState.simulatorControlTab,
+                                selectedBuoyStation = uiState.selectedBuoyStation,
+                                buoyState = uiState.buoyState,
+                                onSelectBuoyStation = { viewModel.selectBuoyStation(it) },
+                                onRefreshBuoy = { viewModel.fetchLiveBuoyTelemetry() },
+                                onApplyBuoyReading = { viewModel.applyLiveBuoyToSimulator(it) },
+                                onControlTabChange = { viewModel.setSimulatorControlTab(it) },
                                 onApplyPreset = { viewModel.applySimulationPreset(it) },
                                 onUpdateInputs = { viewModel.updateSimulationInputs(it) },
+                                onShareBrief = onShareBrief,
+                                onExportPdfDossier = onExportPdfDossier,
                             )
                         }
                         composable("feasibility") {
@@ -278,22 +328,38 @@ fun BennuGenesisApp(
                                 onUpdateInputs = { viewModel.updateFeasibilityInputs(it) },
                             )
                         }
-                        composable("impact") {
-                            ImpactScreen(outputs = uiState.simulationOutputs)
+                        composable("vault") {
+                            VaultScreen(
+                                activeSiteName = uiState.activeSiteName,
+                                currentInputs = uiState.simulationInputs,
+                                currentOutputs = uiState.simulationOutputs,
+                                onLoadScenario = { saved ->
+                                    viewModel.loadScenarioIntoSimulator(
+                                        inputs = saved.toSimulationInputs(),
+                                        siteName = saved.siteName,
+                                    )
+                                    navigateTo("simulator")
+                                },
+                            )
                         }
-                        composable("account") {
-                            user?.let { signedIn ->
-                                AccountScreen(
-                                    user = signedIn,
-                                    viewModel = accountViewModel,
-                                    currentInputs = uiState.simulationInputs,
-                                    onLoadScenario = { inputs ->
-                                        viewModel.loadSimulationInputs(inputs)
-                                        navigateTo("simulator")
-                                    },
-                                    onSignOut = { authViewModel.signOut(context) },
-                                )
-                            }
+                        composable("advisor") {
+                            AdvisorScreen(
+                                advisorViewModel = advisorViewModel,
+                                activeSiteName = uiState.activeSiteName,
+                                inputs = uiState.simulationInputs,
+                                outputs = uiState.simulationOutputs,
+                                feasibilityInputs = uiState.feasibilityInputs,
+                                feasibilityReport = uiState.feasibilityReport,
+                                onOpenImpactBenchmarks = { navController.navigate("impact") },
+                                onExportPdfDossier = onExportPdfDossier,
+                            )
+                        }
+                        composable("impact") {
+                            ImpactScreen(
+                                outputs = uiState.simulationOutputs,
+                                onShareBrief = onShareBrief,
+                                onExportPdfDossier = onExportPdfDossier,
+                            )
                         }
                     }
                 }
@@ -304,18 +370,14 @@ fun BennuGenesisApp(
             SubsystemDetailSheet(
                 subsystem = spec,
                 liveTelemetrySummary = liveOutputForSubsystem(spec.id, uiState.simulationOutputs),
+                onTuneInSimulator = {
+                    val tabIdx = viewModel.recommendedSimulatorTabForSubsystem(spec.id)
+                    viewModel.setSimulatorControlTab(tabIdx)
+                    viewModel.selectSubsystem(null)
+                    navigateTo("simulator")
+                },
                 onDismiss = { viewModel.selectSubsystem(null) },
             )
         }
     }
-}
-
-/** Logs a Firebase Analytics screen_view for a Compose screen. */
-private fun FirebaseAnalytics.logScreenView(screenName: String) {
-    val bundle = Bundle().apply {
-        putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName)
-        putString(FirebaseAnalytics.Param.SCREEN_CLASS, "MainActivity")
-    }
-    // https://firebase.google.com/docs/analytics/screenviews#kotlin
-    logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, bundle)
 }
