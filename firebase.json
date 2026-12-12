@@ -1,0 +1,22 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Bennu Ocean Genesis",
+        "supportEmail": "nicholasnatividad818@gmail.com",
+        "authorizedRedirectUris": [
+          "https://bennu-genesis.firebaseapp.com/__/auth/handler",
+          "http://localhost"
+        ]
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json",
+    "edition": "enterprise",
+    "database": "bennu-ocean",
+    "location": "nam5"
+  }
+}

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Eco
@@ -50,6 +51,16 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.MegasystemViewModel
+import com.example.ui.account.AccountScreen
+import com.example.ui.account.AccountViewModel
+import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.AuthViewModel
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.navigation.NavController
+import com.google.firebase.analytics.FirebaseAnalytics
 import com.example.ui.components.SubsystemDetailSheet
 import com.example.ui.screens.BlueprintScreen
 import com.example.ui.screens.FeasibilityScreen
@@ -78,13 +89,29 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val viewModel: MegasystemViewModel = viewModel()
+            val authViewModel: AuthViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val user by authViewModel.user.collectAsStateWithLifecycle()
+
+            val context = LocalContext.current
+            val firebaseAnalytics = remember(context) { FirebaseAnalytics.getInstance(context) }
+
+            // Log the sign-in gate as its own screen while no one is signed in.
+            // https://firebase.google.com/docs/analytics/screenviews#kotlin
+            LaunchedEffect(user == null) {
+                if (user == null) firebaseAnalytics.logScreenView("sign_in")
+            }
 
             BennuGenesisTheme(darkTheme = uiState.isDarkTheme) {
-                BennuGenesisApp(
-                    viewModel = viewModel,
-                    isDarkTheme = uiState.isDarkTheme,
-                )
+                if (user == null) {
+                    AuthScreen(viewModel = authViewModel)
+                } else {
+                    BennuGenesisApp(
+                        viewModel = viewModel,
+                        authViewModel = authViewModel,
+                        isDarkTheme = uiState.isDarkTheme,
+                    )
+                }
             }
         }
     }
@@ -94,12 +121,35 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun BennuGenesisApp(
     viewModel: MegasystemViewModel,
+    authViewModel: AuthViewModel,
     isDarkTheme: Boolean,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val user by authViewModel.user.collectAsStateWithLifecycle()
+    val accountViewModel: AccountViewModel = viewModel()
+    val context = LocalContext.current
+    LaunchedEffect(user?.uid) { accountViewModel.bind(user?.uid) }
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+
+    val firebaseAnalytics = remember(context) { FirebaseAnalytics.getInstance(context) }
+
+    // Compose navigation isn't tracked automatically, so log each NavHost destination.
+    // https://firebase.google.com/docs/analytics/screenviews#kotlin
+    DisposableEffect(navController) {
+        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+            firebaseAnalytics.logScreenView(destination.route ?: "unknown")
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
+
+    // The subsystem detail sheet overlays the current screen; log it when it opens.
+    // https://firebase.google.com/docs/analytics/screenviews#kotlin
+    LaunchedEffect(uiState.selectedSubsystem?.id) {
+        uiState.selectedSubsystem?.let { firebaseAnalytics.logScreenView("subsystem_detail") }
+    }
 
     val navigateTo: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -127,6 +177,12 @@ fun BennuGenesisApp(
                         )
                     },
                     actions = {
+                        IconButton(
+                            onClick = { navigateTo("account") },
+                            modifier = Modifier.testTag("account_button"),
+                        ) {
+                            Icon(Icons.Filled.AccountCircle, contentDescription = "Account and saved scenarios")
+                        }
                         IconButton(
                             onClick = { viewModel.toggleTheme() },
                             modifier = Modifier.testTag("toggle_theme_button"),
@@ -225,6 +281,20 @@ fun BennuGenesisApp(
                         composable("impact") {
                             ImpactScreen(outputs = uiState.simulationOutputs)
                         }
+                        composable("account") {
+                            user?.let { signedIn ->
+                                AccountScreen(
+                                    user = signedIn,
+                                    viewModel = accountViewModel,
+                                    currentInputs = uiState.simulationInputs,
+                                    onLoadScenario = { inputs ->
+                                        viewModel.loadSimulationInputs(inputs)
+                                        navigateTo("simulator")
+                                    },
+                                    onSignOut = { authViewModel.signOut(context) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -238,4 +308,14 @@ fun BennuGenesisApp(
             )
         }
     }
+}
+
+/** Logs a Firebase Analytics screen_view for a Compose screen. */
+private fun FirebaseAnalytics.logScreenView(screenName: String) {
+    val bundle = Bundle().apply {
+        putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName)
+        putString(FirebaseAnalytics.Param.SCREEN_CLASS, "MainActivity")
+    }
+    // https://firebase.google.com/docs/analytics/screenviews#kotlin
+    logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, bundle)
 }
