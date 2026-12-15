@@ -34,9 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.MegasystemData
 import com.example.model.CoastalSitePreset
 import com.example.model.FeasibilityInputs
 import com.example.model.FeasibilityReport
@@ -55,6 +58,7 @@ fun FeasibilityScreen(
     report: FeasibilityReport,
     onApplySitePreset: (CoastalSitePreset) -> Unit,
     onUpdateInputs: ((FeasibilityInputs) -> FeasibilityInputs) -> Unit,
+    onSyncSiteToSimulator: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scoreColor = when {
@@ -160,10 +164,116 @@ fun FeasibilityScreen(
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            text = inputs.sitePreset.label,
+                            text = "${inputs.sitePreset.label} • ΔT ${String.format("%.1f", inputs.annualMeanDeltaTC)}°C • ${String.format("%.1f", inputs.distanceTo800mDepthKm)} km shelf",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+            }
+        }
+
+        // Physical Coupling Banner (P1-7)
+        item {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = CyanPrimary.copy(alpha = 0.09f),
+                border = BorderStroke(1.dp, CyanPrimary.copy(alpha = 0.35f)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "COUPLED TO SIMULATOR PHYSICS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyanPrimary,
+                    )
+                    Text(
+                        text = if (inputs.annualMeanDeltaTC >= 18f) {
+                            "OTEC Active: ${String.format("%.1f", inputs.annualMeanDeltaTC)}°C thermal gradient across a ${String.format("%.1f", inputs.distanceTo800mDepthKm)} km shelf supports net-positive closed-loop OTEC baseload."
+                        } else {
+                            "OTEC Excluded: ${String.format("%.1f", inputs.annualMeanDeltaTC)}°C gradient and ${String.format("%.1f", inputs.distanceTo800mDepthKm)} km shelf eliminate net Phase-1 OTEC (0 MW); plant relies on Wind + Solar + Hydro + Multi-port Diffuser."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        onClick = onSyncSiteToSimulator,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sync_site_to_simulator_button"),
+                    ) {
+                        Text("Sync Custom Site Physics to Simulator")
+                    }
+                }
+            }
+        }
+
+        // P1-7 & Page 4/7: Kailua-Kona vs. La Jolla Side-by-Side Comparison Matrix
+        item {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.testTag("site_comparison_matrix_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "SITE COMPARISON MATRIX",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyanPrimary,
+                    )
+                    Text(
+                        text = "Kailua-Kona vs. La Jolla / SoCal Bight",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    MegasystemData.siteComparisonRows.forEachIndexed { index, row ->
+                        if (index > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        val hasUnknown = row.konaValue.contains("Not yet surveyed", ignoreCase = true) ||
+                            row.laJollaValue.contains("Not yet surveyed", ignoreCase = true)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = row.field,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (hasUnknown) SolarAmber else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Kailua-Kona",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EmeraldHydrogen,
+                                    )
+                                    Text(
+                                        text = row.konaValue,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "La Jolla / SoCal",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OtecCoral,
+                                    )
+                                    Text(
+                                        text = row.laJollaValue,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -41,7 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.MegasystemData
 import com.example.model.FeasibilityInputs
 import com.example.model.FeasibilityReport
 import com.example.model.SimulationInputs
@@ -347,6 +352,128 @@ fun AdvisorScreen(
             }
 
             else -> Unit
+        }
+
+        // Phase-1 Phased CapEx Ranges Card (Page 7: ranges with basis, no invented precision)
+        item {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.testTag("advisor_capex_ranges_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = SolarAmber,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column {
+                            Text(
+                                text = "PHASE-1 CAPEX & UNIT COST BASIS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SolarAmber,
+                            )
+                            Text(
+                                text = "Modeled Ranges (Pending Pilot Data)",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    }
+                    MegasystemData.phase1CapexBreakdown.forEachIndexed { idx, slice ->
+                        if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = slice.category,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                                Text(
+                                    text = slice.basis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = slice.rangeBillions,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = SolarAmber,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6 Funder Due-Diligence Questions & Evidence Map (Page 7)
+        item {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, CyanPrimary.copy(alpha = 0.45f)),
+                modifier = Modifier.testTag("advisor_funder_qa_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Quiz,
+                            contentDescription = null,
+                            tint = CyanPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column {
+                            Text(
+                                text = "FUNDER DUE DILIGENCE MATRIX",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyanPrimary,
+                            )
+                            Text(
+                                text = "Modeled, Measured, Target & Deferred Items",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    }
+                    MegasystemData.funderQaMatrix.forEachIndexed { idx, qa ->
+                        if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = qa.question,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Evidence: ${qa.destination}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldHydrogen,
+                            )
+                            Text(
+                                text = qa.answer,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         item { Spacer(modifier = Modifier.height(8.dp)) }

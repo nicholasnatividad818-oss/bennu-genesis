@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +73,7 @@ import com.example.domain.MegasystemData
 import com.example.model.SimulationOutputs
 import com.example.model.SubsystemCategory
 import com.example.model.SubsystemSpec
+import com.example.ui.components.TechnologyMaturityBadge
 import com.example.ui.components.categoryColor
 import com.example.ui.components.subsystemIcon
 import com.example.ui.theme.CyanPrimary
@@ -78,6 +81,7 @@ import com.example.ui.theme.EmeraldHydrogen
 import com.example.ui.theme.SolarAmber
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BlueprintScreen(
     outputs: SimulationOutputs,
@@ -128,7 +132,7 @@ fun BlueprintScreen(
                     style = MaterialTheme.typography.headlineMedium,
                 )
                 Text(
-                    text = "Pinch to zoom the engineering diagram or tap any glowing subsystem node for realistic specs & live output.",
+                    text = "Pinch to zoom the engineering diagram or inspect the numbered subsystem list (1–11) below for maturity tags & modeled outputs.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -144,19 +148,19 @@ fun BlueprintScreen(
             )
         }
 
-        // Live Quick Telemetry Ribbon
+        // Wrapped KPI Summary Ribbon (P0-4 & P1-11: no clipped 4th card, explicit MW Inst. / Cap labels)
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                QuickStatPill("Clean Power", "${outputs.totalRenewableMw.roundToInt()} MW", CyanPrimary)
+                QuickStatPill("Power (Inst.)", "${outputs.totalRenewableMw.roundToInt()} MW Inst.", CyanPrimary)
+                QuickStatPill("Nameplate / Avg", "${outputs.totalInstalledMw.roundToInt()} / ${outputs.annualAverageGenMw.roundToInt()} MW", CyanPrimary)
                 QuickStatPill("Fresh Water", "${String.format("%.1f", outputs.actualDesalMgd)} MGD", EmeraldHydrogen)
-                QuickStatPill("Green H₂", "${(outputs.actualHydrogenKgDay / 1000f).let { String.format("%.1f", it) }} t/day", EmeraldHydrogen)
-                QuickStatPill("OTEC Loop", "${outputs.otecNetMw.roundToInt()} MW", SolarAmber)
-                QuickStatPill("Hydro Store", "${(outputs.currentStoredMwh / 1000f).let { String.format("%.2f", it) }} GWh", CyanPrimary)
+                QuickStatPill("Green H₂", "${String.format("%.1f", outputs.actualHydrogenKgDay / 1000f)} t/day", EmeraldHydrogen)
+                QuickStatPill("OTEC Net", "${outputs.otecNetMw.roundToInt()} MW net", SolarAmber)
+                QuickStatPill("Hydro Store", "${outputs.currentStoredMwh.roundToInt()} MWh", CyanPrimary)
             }
         }
 
@@ -265,7 +269,9 @@ fun BlueprintScreen(
         }
 
         items(filteredSubsystems, key = { it.id }) { spec ->
+            val nodeIndex = remember(spec.id) { MegasystemData.subsystems.indexOfFirst { it.id == spec.id } + 1 }
             SubsystemCard(
+                nodeIndex = nodeIndex,
                 spec = spec,
                 liveText = liveOutputForSubsystem(spec.id, outputs),
                 onClick = { onSelectSubsystem(spec.id) },
@@ -470,6 +476,7 @@ private fun QuickStatPill(
 
 @Composable
 private fun SubsystemCard(
+    nodeIndex: Int,
     spec: SubsystemSpec,
     liveText: String,
     onClick: () -> Unit,
@@ -486,7 +493,7 @@ private fun SubsystemCard(
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
@@ -498,13 +505,13 @@ private fun SubsystemCard(
             ) {
                 Icon(
                     imageVector = subsystemIcon(spec.id),
-                    contentDescription = spec.title,
+                    contentDescription = "Node $nodeIndex ${spec.title}",
                     tint = accent,
                 )
             }
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -512,10 +519,8 @@ private fun SubsystemCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = spec.title,
+                        text = "$nodeIndex. ${spec.title}",
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -525,16 +530,17 @@ private fun SubsystemCard(
                         color = accent,
                     )
                 }
+                TechnologyMaturityBadge(maturity = spec.maturity)
                 Text(
                     text = spec.phase1Capacity,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = spec.blueprintSummary,
+                    text = spec.honestyNote ?: spec.blueprintSummary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -543,21 +549,21 @@ private fun SubsystemCard(
 }
 
 fun liveOutputForSubsystem(id: String, outputs: SimulationOutputs): String = when (id) {
-    "offshore_wind" -> "${outputs.windMw.roundToInt()} MW"
-    "solar_array" -> "${outputs.solarMw.roundToInt()} MW"
-    "wave_energy" -> "${String.format("%.1f", outputs.waveMw)} MW"
-    "otec" -> "${outputs.otecNetMw.roundToInt()} MW net"
-    "cloud_tower" -> if (outputs.cloudResearchMw > 0f) "${String.format("%.1f", outputs.cloudResearchMw)} MW pilot" else "Standby"
+    "offshore_wind" -> "${outputs.windMw.roundToInt()} MW Inst."
+    "solar_array" -> "${outputs.solarMw.roundToInt()} MW Inst."
+    "wave_energy" -> "${String.format("%.1f", outputs.waveMw)} MW Inst."
+    "otec" -> "${outputs.otecNetMw.roundToInt()} MW Net"
+    "cloud_tower" -> if (outputs.cloudResearchMw > 0f) "${String.format("%.1f", outputs.cloudResearchMw)} MW draw (0 yield)" else "Standby (0 yield)"
     "desalination" -> "${String.format("%.1f", outputs.actualDesalMgd)} MGD"
-    "hydrogen" -> "${(outputs.actualHydrogenKgDay / 1000f).let { String.format("%.1f", it) }} t/d H₂"
-    "upper_reservoir" -> "${String.format("%.2f", outputs.currentStoredMwh / 1000f)} GWh"
+    "hydrogen" -> "${String.format("%.1f", outputs.actualHydrogenKgDay / 1000f)} t/d H₂"
+    "upper_reservoir" -> "${outputs.currentStoredMwh.roundToInt()} MWh"
     "powerhouse" -> when {
-        outputs.hydroChargeMw > 1f -> "Pump ${outputs.hydroChargeMw.roundToInt()} MW"
+        outputs.hydroChargeMw > 1f -> "Pump +${outputs.hydroChargeMw.roundToInt()} MW"
         outputs.hydroDischargeMw > 1f -> "Gen ${outputs.hydroDischargeMw.roundToInt()} MW"
-        else -> "Balanced"
+        else -> "Standby (${outputs.maxHydroRatedMw.roundToInt()} MW max)"
     }
     "lower_reservoir" -> "${String.format("%.2f", outputs.reservoirVolumeMillionM3)}M m³"
-    "nutrient_outflow" -> "+${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt"
+    "nutrient_outflow" -> "+${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt ΔS"
     else -> ""
 }
 

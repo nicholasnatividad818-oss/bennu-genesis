@@ -64,11 +64,31 @@ fun LiveBuoyTelemetryCard(
     onApplyToSimulator: (LiveBuoyReading) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isLive = buoyState is BuoyUiState.Success
+    val statusBadgeText = when (buoyState) {
+        is BuoyUiState.Idle -> "SCENARIO DEFAULTS (NOT LIVE)"
+        is BuoyUiState.Loading -> "FETCHING TELEMETRY…"
+        is BuoyUiState.Error -> "OFFLINE / STALE — DEFAULTS ACTIVE"
+        is BuoyUiState.Success -> {
+            val ageMin = ((System.currentTimeMillis() - buoyState.reading.fetchedAtEpochMs) / 60_000L).coerceAtLeast(0L)
+            if (ageMin >= 30L) "STALE BUOY FEED (${ageMin}m OLD)" else "LIVE BUOY • STATION ${buoyState.reading.stationId.uppercase()}"
+        }
+    }
+    val statusColor = when (buoyState) {
+        is BuoyUiState.Idle -> SolarAmber
+        is BuoyUiState.Loading -> CyanPrimary
+        is BuoyUiState.Error -> ErrorRed
+        is BuoyUiState.Success -> {
+            val ageMin = ((System.currentTimeMillis() - buoyState.reading.fetchedAtEpochMs) / 60_000L).coerceAtLeast(0L)
+            if (ageMin >= 30L) SolarAmber else EmeraldHydrogen
+        }
+    }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, if (isLive) statusColor.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -86,18 +106,18 @@ fun LiveBuoyTelemetryCard(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Sensors,
-                        contentDescription = "Live ocean buoy feed",
-                        tint = CyanPrimary,
+                        contentDescription = statusBadgeText,
+                        tint = statusColor,
                         modifier = Modifier.size(20.dp),
                     )
                     Column {
                         Text(
-                            text = "LIVE COASTAL BUOY FEED",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CyanPrimary,
+                            text = statusBadgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = statusColor,
                         )
                         Text(
-                            text = selectedStation.name,
+                            text = "${selectedStation.name} (${selectedStation.id.uppercase()})",
                             style = MaterialTheme.typography.titleSmall,
                         )
                     }
@@ -132,13 +152,25 @@ fun LiveBuoyTelemetryCard(
             }
 
             Text(
-                text = selectedStation.note,
+                text = "${selectedStation.note} • Refresh cadence: ${selectedStation.refreshCadenceLabel}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             when (buoyState) {
                 is BuoyUiState.Idle -> {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = SolarAmber.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = "Currently showing modeled Scenario Defaults (not live telemetry). Press below to query Open-Meteo buoy coordinates with timestamped verification.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
                     Button(
                         onClick = onRefresh,
                         modifier = Modifier
@@ -169,7 +201,7 @@ fun LiveBuoyTelemetryCard(
                             color = CyanPrimary,
                         )
                         Text(
-                            text = "Querying Open-Meteo marine & offshore weather buoys…",
+                            text = "Querying Open-Meteo marine & weather feeds (${selectedStation.id.uppercase()})…",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -180,7 +212,7 @@ fun LiveBuoyTelemetryCard(
                     Surface(
                         shape = MaterialTheme.shapes.small,
                         color = ErrorRed.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.45f)),
                     ) {
                         Column(
                             modifier = Modifier
@@ -189,7 +221,7 @@ fun LiveBuoyTelemetryCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "Live telemetry unavailable: ${buoyState.message}",
+                                text = "STALE / OFFLINE FALLBACK: Live buoy feed unavailable (${buoyState.message}). Active numbers remain modeled Scenario Defaults.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ErrorRed,
                             )
@@ -197,7 +229,7 @@ fun LiveBuoyTelemetryCard(
                                 onClick = onRefresh,
                                 modifier = Modifier.testTag("buoy_retry_button"),
                             ) {
-                                Text("Retry Buoy Feed")
+                                Text("Retry Live Buoy Feed")
                             }
                         }
                     }
@@ -205,26 +237,59 @@ fun LiveBuoyTelemetryCard(
 
                 is BuoyUiState.Success -> {
                     val r = buoyState.reading
+                    val ageMin = ((System.currentTimeMillis() - r.fetchedAtEpochMs) / 60_000L).coerceAtLeast(0L)
+                    val isStale = ageMin >= 30L
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        BuoyChip("Wind", "${String.format("%.1f", r.windSpeedMs)} m/s", CyanPrimary, Modifier.weight(1f))
-                        BuoyChip("Solar", "${r.solarIrradianceWm2.roundToInt()} W/m²", SolarAmber, Modifier.weight(1f))
-                        BuoyChip("Wave Hs", "${String.format("%.1f", r.waveHeightM)} m", HydroViolet, Modifier.weight(1f))
-                        BuoyChip(
-                            label = if (r.sstEstimated) "SST*" else "SST",
-                            value = "${String.format("%.1f", r.seaSurfaceTempC)}°C",
-                            accent = OtecCoral,
-                            modifier = Modifier.weight(1f),
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            BuoyChip("Wind (10m)", "${String.format("%.1f", r.windSpeedMs)} m/s", CyanPrimary, Modifier.weight(1f))
+                            BuoyChip("Solar", "${r.solarIrradianceWm2.roundToInt()} W/m²", SolarAmber, Modifier.weight(1f))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            BuoyChip("Wave Hs", "${String.format("%.1f", r.waveHeightM)} m", HydroViolet, Modifier.weight(1f))
+                            BuoyChip(
+                                label = if (r.sstEstimated) "SST (Est.)" else "SST (Sat/Buoy)",
+                                value = "${String.format("%.1f", r.seaSurfaceTempC)}°C",
+                                accent = OtecCoral,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
-                    Text(
-                        text = "Observed: ${r.observedAtIso} • Deep intake ${String.format("%.1f", r.deepTempC)}°C • Cliff head ${r.cliffHeadM.roundToInt()} m",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = (if (isStale) SolarAmber else EmeraldHydrogen).copy(alpha = 0.10f),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Source: ${r.dataProvider} • Station ${r.stationId.uppercase()} (${String.format("%.2f", r.latitude)}, ${String.format("%.2f", r.longitude)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Observed ISO: ${r.observedAtIso} • Fetched ${ageMin}m ago • Cadence: ${r.refreshCadenceLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isStale) SolarAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (isStale) {
+                                Text(
+                                    text = "WARNING: Feed older than 30 min — tap refresh before citing live field conditions.",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = SolarAmber,
+                                )
+                            }
+                        }
+                    }
                     Button(
                         onClick = { onApplyToSimulator(r) },
                         modifier = Modifier
@@ -264,7 +329,6 @@ private fun BuoyChip(
                 text = value,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = accent,
-                maxLines = 1,
             )
         }
     }
@@ -320,34 +384,41 @@ fun SeasonalStressCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                BuoyChip(
-                    label = "Water Uptime",
-                    value = "${String.format("%.1f", report.waterReliabilityPct)}%",
-                    accent = EmeraldHydrogen,
-                    modifier = Modifier.weight(1f),
-                )
-                BuoyChip(
-                    label = "Min Hydro SoC",
-                    value = "${report.minStorageSocPct.roundToInt()}%",
-                    accent = HydroViolet,
-                    modifier = Modifier.weight(1f),
-                )
-                BuoyChip(
-                    label = "Curtailed",
-                    value = "${report.annualCurtailedGwh.roundToInt()} GWh",
-                    accent = SolarAmber,
-                    modifier = Modifier.weight(1f),
-                )
-                BuoyChip(
-                    label = "Deficit Hrs",
-                    value = "${report.annualGridDeficitHours} h/yr",
-                    accent = if (report.annualGridDeficitHours == 0) EmeraldHydrogen else OtecCoral,
-                    modifier = Modifier.weight(1f),
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BuoyChip(
+                        label = "Water Uptime",
+                        value = "${String.format("%.1f", report.waterReliabilityPct)}%",
+                        accent = EmeraldHydrogen,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BuoyChip(
+                        label = "Min Hydro SoC",
+                        value = "${report.minStorageSocPct.roundToInt()}%",
+                        accent = HydroViolet,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BuoyChip(
+                        label = "Curtailed",
+                        value = "${report.annualCurtailedGwh.roundToInt()} GWh/yr",
+                        accent = SolarAmber,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BuoyChip(
+                        label = "Deficit Hrs",
+                        value = "${report.annualGridDeficitHours} h/yr",
+                        accent = if (report.annualGridDeficitHours == 0) EmeraldHydrogen else OtecCoral,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             val maxGwh = max(

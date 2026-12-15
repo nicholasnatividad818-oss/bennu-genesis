@@ -98,51 +98,51 @@ fun ImpactScreen(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     BenchmarkRow(
-                        label = "Renewable Output",
-                        target = "200–800 MW",
-                        live = "${outputs.totalRenewableMw.roundToInt()} MW",
+                        label = "Power (Inst. vs. Cap.)",
+                        target = "200–800 MW Cap",
+                        live = "${outputs.totalRenewableMw.roundToInt()} MW Inst. (${outputs.totalInstalledMw.roundToInt()} cap)",
                         accent = CyanPrimary,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     BenchmarkRow(
-                        label = "SWRO Desalination",
-                        target = "50–200 MGD",
-                        live = "${String.format("%.1f", outputs.actualDesalMgd)} MGD",
+                        label = "SWRO Desalination (All-In)",
+                        target = "50–200 MGD • 2.40 target",
+                        live = "${String.format("%.1f", outputs.actualDesalMgd)} MGD (3.50 kWh/m³)",
                         accent = EmeraldHydrogen,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     BenchmarkRow(
-                        label = "Green Hydrogen",
-                        target = "10k–50k kg/day",
-                        live = "${String.format("%,d", outputs.actualHydrogenKgDay.roundToInt())} kg/d",
+                        label = "Green Hydrogen (54 kWh/kg)",
+                        target = "10.0–50.0 t/d H₂",
+                        live = "${String.format("%.1f", outputs.actualHydrogenKgDay / 1000f)} t/d (${outputs.hydrogenPowerMw.roundToInt()} MW)",
                         accent = EmeraldHydrogen,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     BenchmarkRow(
-                        label = "Gravity Hydro Storage",
-                        target = "0.5–5.0 GWh",
-                        live = "${String.format("%.2f", outputs.storageCapacityMwh / 1000f)} GWh",
+                        label = "Gravity Hydro (Fuel-Free)",
+                        target = "0.5–5.0 GWh • 78% RTE",
+                        live = "${outputs.currentStoredMwh.roundToInt()} / ${outputs.storageCapacityMwh.roundToInt()} MWh (${String.format("%.1f", outputs.calmNightDesalCarryHours)}h)",
                         accent = HydroViolet,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     BenchmarkRow(
-                        label = "OTEC Baseload",
-                        target = "50–200 MW",
-                        live = "${outputs.otecNetMw.roundToInt()} MW net",
+                        label = "OTEC Net Baseload",
+                        target = "50–200 MW net",
+                        live = "${outputs.otecNetMw.roundToInt()} MW net (ΔT ${String.format("%.1f", outputs.otecDeltaTC)}°C)",
                         accent = OtecCoral,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     BenchmarkRow(
                         label = "Est. CapEx / CO₂ Avoided",
-                        target = "25-Yr Lifecycle",
+                        target = "25-Yr Lifecycle Range",
                         live = "$${String.format("%.2f", outputs.estimatedCapexBillions)}B • ${String.format("%,d", (outputs.co2AvoidedTonnesYr / 1000f).roundToInt())} kt/yr",
                         accent = SolarAmber,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     BenchmarkRow(
-                        label = "Cloud Tower Research",
-                        target = "Pilot Scale",
-                        live = if (outputs.cloudResearchMw > 0f) "${String.format("%.1f", outputs.cloudResearchMw)} MW Active" else "Standby",
+                        label = "Cloud Tower [Research TRL 3–4]",
+                        target = "0 MW / 0 MGD Credit",
+                        live = if (outputs.cloudResearchMw > 0f) "${String.format("%.1f", outputs.cloudResearchMw)} MW draw (0 yield)" else "Standby (0 yield)",
                         accent = SolarAmber,
                     )
                     Spacer(modifier = Modifier.height(4.dp))

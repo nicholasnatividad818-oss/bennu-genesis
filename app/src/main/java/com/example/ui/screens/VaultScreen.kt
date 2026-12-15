@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -77,6 +78,8 @@ fun VaultScreen(
     currentInputs: SimulationInputs,
     currentOutputs: SimulationOutputs,
     onLoadScenario: (SavedScenario) -> Unit,
+    pinnedBaselineName: String? = null,
+    onPinAsBaseline: (SavedScenario) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -129,6 +132,8 @@ fun VaultScreen(
                 currentInputs = currentInputs,
                 currentOutputs = currentOutputs,
                 onLoadScenario = onLoadScenario,
+                pinnedBaselineName = pinnedBaselineName,
+                onPinAsBaseline = onPinAsBaseline,
                 modifier = modifier,
             )
         }
@@ -219,6 +224,8 @@ private fun AuthenticatedVaultContent(
     currentInputs: SimulationInputs,
     currentOutputs: SimulationOutputs,
     onLoadScenario: (SavedScenario) -> Unit,
+    pinnedBaselineName: String?,
+    onPinAsBaseline: (SavedScenario) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -417,8 +424,10 @@ private fun AuthenticatedVaultContent(
                         SavedScenarioCard(
                             scenario = scenario,
                             isSelectedCompare = isSelectedCompare,
+                            isPinnedBaseline = pinnedBaselineName == scenario.name,
                             onLoad = { onLoadScenario(scenario) },
                             onToggleCompare = { vaultViewModel.toggleCompareSelection(scenario.id) },
+                            onPinBaseline = { onPinAsBaseline(scenario) },
                             onEdit = { editingScenario = scenario },
                             onDelete = { vaultViewModel.deleteScenario(scenario.id) },
                         )
@@ -546,8 +555,10 @@ private fun CompareRow(label: String, leftVal: String, rightVal: String) {
 private fun SavedScenarioCard(
     scenario: SavedScenario,
     isSelectedCompare: Boolean,
+    isPinnedBaseline: Boolean,
     onLoad: () -> Unit,
     onToggleCompare: () -> Unit,
+    onPinBaseline: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -577,6 +588,16 @@ private fun SavedScenarioCard(
                         text = scenario.siteName,
                         style = MaterialTheme.typography.labelSmall,
                         color = CyanPrimary,
+                    )
+                }
+                IconButton(
+                    onClick = onPinBaseline,
+                    modifier = Modifier.testTag("pin_baseline_${scenario.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PushPin,
+                        contentDescription = "Pin scenario as Dashboard baseline",
+                        tint = if (isPinnedBaseline) EmeraldHydrogen else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = onEdit) {

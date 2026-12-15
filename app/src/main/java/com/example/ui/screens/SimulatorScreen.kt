@@ -14,16 +14,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -46,16 +51,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.CoastalBuoyStation
 import com.example.model.LiveBuoyReading
+import com.example.model.OptimizationRecommendation
 import com.example.model.SimulationInputs
 import com.example.model.SimulationOutputs
 import com.example.model.SimulationPreset
 import com.example.ui.BuoyUiState
 import com.example.ui.components.DiurnalPowerChart
+import com.example.ui.components.EnergyAllocationLedgerCard
 import com.example.ui.components.GenerationMixBar
 import com.example.ui.components.LabeledSlider
 import com.example.ui.components.LiveBuoyTelemetryCard
 import com.example.ui.components.MetricCard
 import com.example.ui.components.SeasonalStressCard
+import com.example.ui.components.WaterAndHydrogenBalanceCard
 import com.example.ui.theme.CyanPrimary
 import com.example.ui.theme.EmeraldHydrogen
 import com.example.ui.theme.ErrorRed
@@ -79,6 +87,11 @@ fun SimulatorScreen(
     onUpdateInputs: ((SimulationInputs) -> SimulationInputs) -> Unit,
     onShareBrief: () -> Unit,
     onExportPdfDossier: () -> Unit,
+    lastOptimization: OptimizationRecommendation? = null,
+    isProUnlocked: Boolean = false,
+    onAutoOptimizeSizing: () -> Unit = {},
+    onExportCsv: () -> Unit = {},
+    onExportJson: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val controlTabs = listOf("Environment", "Phase-1 Sizing", "Dispatch")
@@ -91,12 +104,12 @@ fun SimulatorScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "PHYSICS-BASED DIGITAL TWIN",
+                    text = "PHYSICS-BASED CAPACITY MODEL",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Realistic Phase-1 Capacity Simulator",
+                    text = "Phase-1 Coupled System Simulator",
                     style = MaterialTheme.typography.headlineMedium,
                 )
                 Text(
@@ -140,7 +153,7 @@ fun SimulatorScreen(
             )
         }
 
-        // Top KPI Grid (2x2)
+        // Top KPI Grid (2x2) with qualified MW units & no clipped labels
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -148,14 +161,9 @@ fun SimulatorScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     MetricCard(
-                        label = "Renewable Gen",
+                        label = "Power (Inst.)",
                         value = "${outputs.totalRenewableMw.roundToInt()} MW",
-                        subtext = when {
-                            outputs.gridExportMw > 1f -> "+${outputs.gridExportMw.roundToInt()} MW grid export"
-                            outputs.gridDeficitMw > 1f -> "-${outputs.gridDeficitMw.roundToInt()} MW shortfall"
-                            outputs.hydroChargeMw > 1f -> "Charging +${outputs.hydroChargeMw.roundToInt()} MW"
-                            else -> "Discharging ${outputs.hydroDischargeMw.roundToInt()} MW"
-                        },
+                        subtext = "${outputs.totalInstalledMw.roundToInt()} MW cap • ${outputs.annualAverageGenMw.roundToInt()} MW avg (${outputs.annualCapacityFactorPct.roundToInt()}% CF)",
                         accent = if (outputs.gridDeficitMw > 1f) ErrorRed else CyanPrimary,
                         icon = Icons.Filled.Bolt,
                         modifier = Modifier.weight(1f),
@@ -163,7 +171,7 @@ fun SimulatorScreen(
                     MetricCard(
                         label = "Fresh Water",
                         value = "${String.format("%.1f", outputs.actualDesalMgd)} MGD",
-                        subtext = "~${String.format("%,d", outputs.householdsWaterServed)} homes • ${outputs.desalPowerMw.roundToInt()} MW",
+                        subtext = "${String.format("%.1f", outputs.desalPowerMw)} MW all-in (3.50 kWh/m³) • ~${String.format("%,d", outputs.householdsWaterServed)} homes",
                         accent = EmeraldHydrogen,
                         icon = Icons.Filled.WaterDrop,
                         modifier = Modifier.weight(1f),
@@ -175,22 +183,27 @@ fun SimulatorScreen(
                 ) {
                     MetricCard(
                         label = "Green Hydrogen",
-                        value = "${String.format("%,d", outputs.actualHydrogenKgDay.roundToInt())} kg/d",
-                        subtext = "+${(outputs.oxygenByproductKgDay / 1000f).roundToInt()} t/d O₂ • ${outputs.hydrogenPowerMw.roundToInt()} MW",
+                        value = "${String.format("%.1f", outputs.actualHydrogenKgDay / 1000f)} t/d",
+                        subtext = "${String.format("%.1f", outputs.hydrogenPowerMw)} MW draw (54 kWh/kg) • +${String.format("%.1f", outputs.oxygenByproductKgDay / 1000f)} t/d O₂",
                         accent = EmeraldHydrogen,
                         icon = Icons.Filled.Science,
                         modifier = Modifier.weight(1f),
                     )
                     MetricCard(
                         label = "Gravity Storage",
-                        value = "${String.format("%.2f", outputs.currentStoredMwh / 1000f)} GWh",
-                        subtext = "${String.format("%.1f", outputs.storageAutonomyHours)}h reserve • ${String.format("%.2f", outputs.reservoirVolumeMillionM3)}M m³",
+                        value = "${outputs.currentStoredMwh.roundToInt()} MWh",
+                        subtext = "${String.format("%.1f", outputs.hoursAtRatedDischarge)}h @ ${outputs.maxHydroRatedMw.roundToInt()} MW • ${String.format("%.1f", outputs.calmNightDesalCarryHours)}h night carry",
                         accent = HydroViolet,
                         icon = Icons.Filled.BatteryChargingFull,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
+        }
+
+        // P0-1: Zero-Sum Energy Allocation Ledger
+        item {
+            EnergyAllocationLedgerCard(outputs = outputs)
         }
 
         // Generation Mix Bar + OTEC & Ecology Telemetry
@@ -210,20 +223,20 @@ fun SimulatorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Generation Mix & Thermodynamic Reality",
+                            text = "Generation Mix & OTEC Net Audit",
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            text = "Demand ${outputs.totalDemandMw.roundToInt()} MW",
+                            text = "Firm ${outputs.firmBaseloadMw.roundToInt()} MW",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = OtecCoral,
                         )
                     }
                     GenerationMixBar(outputs = outputs)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     TelemetryRow(
                         "OTEC Rankine Loop (ΔT ${String.format("%.1f", outputs.otecDeltaTC)}°C)",
-                        "${outputs.otecNetMw.roundToInt()} MW net (${outputs.otecGrossMw.roundToInt()} gross - ${outputs.otecParasiticMw.roundToInt()} pump)",
+                        "${String.format("%.1f", outputs.otecNetMw)} MW net (${String.format("%.1f", outputs.otecGrossMw)} gross − ${String.format("%.1f", outputs.otecParasiticMw)} pump)",
                         OtecCoral,
                     )
                     TelemetryRow(
@@ -232,17 +245,17 @@ fun SimulatorScreen(
                         CyanPrimary,
                     )
                     TelemetryRow(
-                        "RO Brine Dilution & Outflow Temp",
-                        "+${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt ΔS • ${String.format("%.1f", outputs.blendedOutflowTempC)}°C plume",
-                        if (outputs.brineSalinityDeltaPpt <= 1.0f) EmeraldHydrogen else SolarAmber,
-                    )
-                    TelemetryRow(
-                        "Electrolyzer Purified Water Draw",
-                        "${String.format("%.3f", outputs.electrolyzerWaterMgd)} MGD (~0.06% of RO yield)",
-                        MaterialTheme.colorScheme.onSurfaceVariant,
+                        "Nameplate vs. Annual Output",
+                        "${outputs.totalInstalledMw.roundToInt()} MW Cap • ${outputs.annualAverageGenMw.roundToInt()} MW Avg • ${String.format("%,d", outputs.annualEnergyGwh.roundToInt())} GWh/yr",
+                        MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
+        }
+
+        // P0-2, P0-3, P1-8: Water Mass Balance, Homes Formula, ARPA-E Reconciliation & H2 Balance
+        item {
+            WaterAndHydrogenBalanceCard(outputs = outputs)
         }
 
         // 24-Hour Diurnal Cycle Chart
@@ -319,18 +332,49 @@ fun SimulatorScreen(
                                 .testTag("sim_export_pdf_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.PictureAsPdf,
-                                contentDescription = "Export PDF investor dossier",
+                                imageVector = if (isProUnlocked) Icons.Filled.PictureAsPdf else Icons.Filled.Lock,
+                                contentDescription = if (isProUnlocked) "Export PDF investor dossier" else "Unlock Bennu Pro to export PDF dossier",
                                 modifier = Modifier.padding(end = 6.dp),
                             )
-                            Text(text = "PDF Dossier")
+                            Text(text = if (isProUnlocked) "PDF Dossier" else "Pro PDF")
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportCsv,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sim_export_csv_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (isProUnlocked) Icons.Filled.TableChart else Icons.Filled.Lock,
+                                contentDescription = if (isProUnlocked) "Export telemetry CSV" else "Unlock Bennu Pro to export CSV",
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                            Text(text = if (isProUnlocked) "Export CSV" else "Pro CSV")
+                        }
+                        OutlinedButton(
+                            onClick = onExportJson,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sim_export_json_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (isProUnlocked) Icons.Filled.DataObject else Icons.Filled.Lock,
+                                contentDescription = if (isProUnlocked) "Export telemetry JSON" else "Unlock Bennu Pro to export JSON",
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                            Text(text = if (isProUnlocked) "Export JSON" else "Pro JSON")
                         }
                     }
                 }
             }
         }
 
-        // Interactive Controls Card
+        // Interactive Controls Card + Auto-Optimize Solver
         item {
             Surface(
                 shape = MaterialTheme.shapes.medium,
@@ -341,10 +385,55 @@ fun SimulatorScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text(
-                        text = "Tune System Parameters",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Tune System Parameters",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        FilledTonalButton(
+                            onClick = onAutoOptimizeSizing,
+                            modifier = Modifier.testTag("sim_auto_optimize_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (isProUnlocked) Icons.Filled.AutoFixHigh else Icons.Filled.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                            Text(text = if (isProUnlocked) "Auto-Optimize" else "Pro Optimize")
+                        }
+                    }
+                    lastOptimization?.let { opt ->
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = EmeraldHydrogen.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, EmeraldHydrogen.copy(alpha = 0.45f)),
+                            modifier = Modifier.testTag("sim_optimization_result"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "OPTIMIZED FOR >=99.5% WATER & MIN LCOE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldHydrogen,
+                                )
+                                Text(
+                                    text = opt.summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    text = "LCOE: $${opt.beforeLcoeUsdMwh.roundToInt()} -> $${opt.afterLcoeUsdMwh.roundToInt()}/MWh • Water Uptime: ${String.format("%.1f", opt.beforeWaterUptimePct)}% -> ${String.format("%.1f", opt.afterWaterUptimePct)}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyanPrimary,
+                                )
+                            }
+                        }
+                    }
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         controlTabs.forEachIndexed { index, title ->
                             SegmentedButton(
@@ -555,7 +644,7 @@ fun SimulatorScreen(
                         tint = EmeraldHydrogen,
                     )
                     Text(
-                        text = "Model assumes 3.5 kWh/m³ SWRO, 54 kWh/kg green H₂, 78% pumped-hydro round-trip efficiency, and ~28% OTEC cold-water pumping load.",
+                        text = "Modeled at 3.50 kWh/m³ all-in SWRO (vs. 2.40 kWh/m³ ARPA-E target), 54 kWh/kg green H₂ incl. 350-bar compression, 78% fuel-free pumped-hydro RTE, ~28% OTEC pumping load, and 3.5% plant aux losses.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

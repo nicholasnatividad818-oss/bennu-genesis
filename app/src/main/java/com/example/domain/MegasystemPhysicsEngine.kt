@@ -1,14 +1,26 @@
 package com.example.domain
 
+import com.example.model.AlarmSeverity
+import com.example.model.DispatchPriority
+import com.example.model.EnergyLedgerLine
 import com.example.model.FeasibilityDimension
 import com.example.model.FeasibilityInputs
 import com.example.model.FeasibilityReport
+import com.example.model.FinanceInputs
+import com.example.model.FinancialAnalysisReport
 import com.example.model.HourlySimPoint
 import com.example.model.MonthlySimPoint
+import com.example.model.OptimizationRecommendation
+import com.example.model.PlumeDispersionPoint
+import com.example.model.ScadaAlarm
+import com.example.model.ScadaFaultMode
 import com.example.model.SeasonalStressReport
+import com.example.model.SensitivityBar
 import com.example.model.SimulationInputs
 import com.example.model.SimulationOutputs
+import com.example.model.SimulationPreset
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -19,11 +31,16 @@ import kotlin.math.sin
 object MegasystemPhysicsEngine {
 
     // Physical & Engineering Constants
-    private const val SWRO_MW_PER_MGD = 0.55204f // 3.5 kWh/m³ * 3,785.41 m³/day / 24h
+    private const val DESAL_ALL_IN_KWH_M3 = 3.50f // All-in: intake + pretreatment + RO + ERD + brine + distribution
+    private const val DESAL_ARPA_E_TARGET_KWH_M3 = 2.40f // ARPA-E membrane target (not measured baseline)
+    private const val SWRO_MW_PER_MGD = 0.55204f // 3.50 kWh/m³ * 3,785.41 m³/day / 24h
     private const val MGD_TO_M3_DAY = 3785.41f
-    private const val ELECTROLYSIS_MW_PER_KG_DAY = 0.00225f // 54 kWh/kg / 24h
+    private const val SWRO_RECOVERY_RATIO = 0.50f // 50% permeate, 50% brine concentrate
+    private const val ELECTROLYSIS_MW_PER_KG_DAY = 0.00225f // 54 kWh/kg incl. 350-bar comp. / 24h
     private const val O2_PER_H2_MASS_RATIO = 7.937f // Stoichiometric 2H2O -> 2H2 + O2
     private const val WATER_LITERS_PER_KG_H2 = 9.0f
+    private const val ELECTROLYZER_DI_LOSS_MULTIPLIER = 1.17f // ~17% DI polishing & cooling losses
+    private const val AUX_LOSS_FRACTION = 0.035f // 3.5% collector cable, transformer & SCADA parasitic losses
     private const val CLOUD_PILOT_MW = 2.0f
     private const val PUMP_EFFICIENCY = 0.88f
     private const val TURBINE_EFFICIENCY = 0.89f
@@ -43,36 +60,66 @@ object MegasystemPhysicsEngine {
     private const val ANNUAL_OPEX_FRACTION = 0.025f
 
     fun simulate(inputs: SimulationInputs): SimulationOutputs {
-        val windMw = computeWindMw(inputs.windSpeedMs, inputs.windInstalledMw)
-        val solarMw = computeSolarMw(inputs.solarIrradianceWm2, inputs.solarInstalledMw)
-        val waveMw = computeWaveMw(inputs.waveHeightM, inputs.waveInstalledMw)
+        val rawWindMw = computeWindMw(inputs.windSpeedMs, inputs.windInstalledMw)
+        val rawSolarMw = computeSolarMw(inputs.solarIrradianceWm2, inputs.solarInstalledMw)
+        val rawWaveMw = computeWaveMw(inputs.waveHeightM, inputs.waveInstalledMw)
 
-        val deltaT = (inputs.surfaceTempC - inputs.deepTempC).coerceAtLeast(0f)
+        val windMw = when (inputs.faultMode) {
+            ScadaFaultMode.STORM_CUTOUT -> 0f
+            else -> rawWindMw
+        }
+        val solarMw = when (inputs.faultMode) {
+            ScadaFaultMode.STORM_CUTOUT -> rawSolarMw * 0.30f
+            else -> rawSolarMw
+        }
+        val waveMw = when (inputs.faultMode) {
+            ScadaFaultMode.STORM_CUTOUT -> rawWaveMw * 0.25f
+            else -> rawWaveMw
+        }
+
+        val rawDeltaT = (inputs.surfaceTempC - inputs.deepTempC).coerceAtLeast(0f)
+        val deltaT = when (inputs.faultMode) {
+            ScadaFaultMode.OTEC_PIPE_FOULING -> rawDeltaT * 0.70f
+            else -> rawDeltaT
+        }
         val warmKelvin = inputs.surfaceTempC + 273.15f
         val carnotPct = ((deltaT / warmKelvin) * 100f).coerceIn(0f, 15f)
         val (otecGrossMw, otecParasiticMw, otecNetMw) = computeOtecMw(deltaT, inputs.otecInstalledMw)
 
         val totalRenewableMw = windMw + solarMw + waveMw + otecNetMw
+        val totalInstalledMw = inputs.windInstalledMw + inputs.solarInstalledMw +
+            inputs.waveInstalledMw + inputs.otecInstalledMw
+        val auxLossesMw = totalRenewableMw * AUX_LOSS_FRACTION
+        val netGenAvailableMw = (totalRenewableMw - auxLossesMw).coerceAtLeast(0f)
 
-        // Priority 1: Grid Demand (MW)
-        val gridDemand = inputs.gridDemandMw
-        // Priority 2: Desalination (SWRO)
-        val targetDesalMw = inputs.targetDesalMgd * SWRO_MW_PER_MGD
-        // Priority 3: Green Hydrogen Electrolysis
+        // Priority loads adjusted for fault states
+        val gridDemand = when (inputs.faultMode) {
+            ScadaFaultMode.GRID_ISLANDED -> min(inputs.gridDemandMw, 95f)
+            else -> inputs.gridDemandMw
+        }
+        val effectiveDesalTargetMgd = when (inputs.faultMode) {
+            ScadaFaultMode.SWRO_TRAIN_OFFLINE -> inputs.targetDesalMgd * 0.65f
+            else -> inputs.targetDesalMgd
+        }
+        val targetDesalMw = effectiveDesalTargetMgd * SWRO_MW_PER_MGD
         val targetH2Mw = inputs.targetHydrogenKgDay * ELECTROLYSIS_MW_PER_KG_DAY
-        // Priority 4: Cloud Tower Research Pilot
-        val cloudMw = if (inputs.cloudResearchEnabled) CLOUD_PILOT_MW else 0f
+        val cloudMw = if (inputs.cloudResearchEnabled && inputs.faultMode != ScadaFaultMode.STORM_CUTOUT) {
+            CLOUD_PILOT_MW
+        } else {
+            0f
+        }
 
         val totalDemandMw = gridDemand + targetDesalMw + targetH2Mw + cloudMw
 
         val maxHydroPowerMw = max(150f, inputs.storageCapacityMwh / 6f)
         val currentStoredMwh = inputs.storageCapacityMwh * (inputs.initialStoragePct / 100f)
 
-        val netBeforeStorage = totalRenewableMw - totalDemandMw
+        val netBeforeStorage = netGenAvailableMw - totalDemandMw
 
         var hydroChargeMw = 0f
         var hydroDischargeMw = 0f
         var gridExportMw = 0f
+        var curtailedMw = 0f
         var gridDeficitMw = 0f
 
         var actualDesalMw = targetDesalMw
@@ -85,7 +132,13 @@ object MegasystemPhysicsEngine {
             if (roomInStorageMwh > 1f) {
                 hydroChargeMw = min(netBeforeStorage, min(maxHydroPowerMw, roomInStorageMwh / PUMP_EFFICIENCY))
             }
-            gridExportMw = (netBeforeStorage - hydroChargeMw).coerceAtLeast(0f)
+            val remainingSurplus = (netBeforeStorage - hydroChargeMw).coerceAtLeast(0f)
+            if (inputs.faultMode == ScadaFaultMode.GRID_ISLANDED) {
+                gridExportMw = 0f
+                curtailedMw = remainingSurplus
+            } else {
+                gridExportMw = remainingSurplus
+            }
         } else {
             val deficitMw = -netBeforeStorage
             val availableDischargeMw = min(maxHydroPowerMw, currentStoredMwh * TURBINE_EFFICIENCY)
@@ -98,42 +151,103 @@ object MegasystemPhysicsEngine {
                 actualCloudMw -= shedCloud
                 toShed -= shedCloud
 
-                val shedH2 = min(actualH2Mw, toShed)
-                actualH2Mw -= shedH2
-                toShed -= shedH2
+                when (inputs.dispatchPriority) {
+                    DispatchPriority.GRID_FIRST -> {
+                        val shedH2 = min(actualH2Mw, toShed)
+                        actualH2Mw -= shedH2
+                        toShed -= shedH2
 
-                val shedDesal = min(actualDesalMw, toShed)
-                actualDesalMw -= shedDesal
-                toShed -= shedDesal
+                        val shedDesal = min(actualDesalMw, toShed)
+                        actualDesalMw -= shedDesal
+                        toShed -= shedDesal
 
-                gridServedMw = (gridDemand - toShed).coerceAtLeast(0f)
-                gridDeficitMw = toShed
+                        gridServedMw = (gridDemand - toShed).coerceAtLeast(0f)
+                        gridDeficitMw = toShed
+                    }
+                    DispatchPriority.WATER_FIRST -> {
+                        val shedH2 = min(actualH2Mw, toShed)
+                        actualH2Mw -= shedH2
+                        toShed -= shedH2
+
+                        val shedGrid = min(gridServedMw, toShed)
+                        gridServedMw -= shedGrid
+                        toShed -= shedGrid
+
+                        val shedDesal = min(actualDesalMw, toShed)
+                        actualDesalMw -= shedDesal
+                        toShed -= shedDesal
+
+                        gridDeficitMw = (gridDemand - gridServedMw).coerceAtLeast(0f)
+                    }
+                    DispatchPriority.HYDROGEN_EXPORT -> {
+                        val shedDesal = min(actualDesalMw, toShed)
+                        actualDesalMw -= shedDesal
+                        toShed -= shedDesal
+
+                        val shedGrid = min(gridServedMw, toShed)
+                        gridServedMw -= shedGrid
+                        toShed -= shedGrid
+
+                        val shedH2 = min(actualH2Mw, toShed)
+                        actualH2Mw -= shedH2
+                        toShed -= shedH2
+
+                        gridDeficitMw = (gridDemand - gridServedMw).coerceAtLeast(0f)
+                    }
+                    DispatchPriority.STORM_SURVIVAL -> {
+                        val shedH2 = min(actualH2Mw, toShed)
+                        actualH2Mw -= shedH2
+                        toShed -= shedH2
+
+                        // Preserve 45% critical grid (hospitals/comms) before shedding municipal water
+                        val nonCriticalGrid = (gridServedMw * 0.55f).coerceAtLeast(0f)
+                        val shedNonCritical = min(nonCriticalGrid, toShed)
+                        gridServedMw -= shedNonCritical
+                        toShed -= shedNonCritical
+
+                        val shedDesal = min(actualDesalMw, toShed)
+                        actualDesalMw -= shedDesal
+                        toShed -= shedDesal
+
+                        val shedCritical = min(gridServedMw, toShed)
+                        gridServedMw -= shedCritical
+                        gridDeficitMw = (gridDemand - gridServedMw).coerceAtLeast(0f)
+                    }
+                }
             }
         }
 
         val actualDesalMgd = actualDesalMw / SWRO_MW_PER_MGD
         val actualDesalM3Day = actualDesalMgd * MGD_TO_M3_DAY
+        val desalArpaETargetMw = actualDesalMgd * SWRO_MW_PER_MGD * (DESAL_ARPA_E_TARGET_KWH_M3 / DESAL_ALL_IN_KWH_M3)
+        val seawaterIntakeMgd = actualDesalMgd / SWRO_RECOVERY_RATIO
+        val brineOutflowMgd = (seawaterIntakeMgd - actualDesalMgd).coerceAtLeast(0f)
+        // Demand basis: 100 gal/person/day * 2.8 persons/home + ~7% distribution & commercial factor = 300 gal/home/day
         val householdsServed = ((actualDesalMgd * 1_000_000f) / 300f).roundToInt()
 
         val actualH2KgDay = actualH2Mw / ELECTROLYSIS_MW_PER_KG_DAY
         val oxygenKgDay = actualH2KgDay * O2_PER_H2_MASS_RATIO
         val electrolyzerWaterMgd = (actualH2KgDay * WATER_LITERS_PER_KG_H2) / 3_785_410f
+        val electrolyzerProcessWaterMgd = electrolyzerWaterMgd * ELECTROLYZER_DI_LOSS_MULTIPLIER
 
         val head = inputs.reservoirHeadM.coerceAtLeast(50f)
         val volumeM3 = (inputs.storageCapacityMwh * 3.6e9) /
             (TURBINE_EFFICIENCY * SEAWATER_DENSITY * GRAVITY * head)
         val volumeMillionM3 = (volumeM3 / 1_000_000.0).toFloat()
 
+        val storageRoundTripEffPct = (PUMP_EFFICIENCY * TURBINE_EFFICIENCY) * 100f
+        val hoursAtRatedDischarge = (currentStoredMwh * TURBINE_EFFICIENCY) / max(maxHydroPowerMw, 1f)
+        val calmNightNetLoadMw = (gridDemand + actualDesalMw - otecNetMw).coerceAtLeast(1f)
+        val calmNightDesalCarryHours = ((currentStoredMwh * TURBINE_EFFICIENCY) / calmNightNetLoadMw).coerceAtMost(99.9f)
+
         val autonomyHours = if (hydroDischargeMw > 1f) {
             (currentStoredMwh * TURBINE_EFFICIENCY) / hydroDischargeMw
-        } else if (gridDemand > 1f) {
-            (currentStoredMwh * TURBINE_EFFICIENCY) / gridDemand
         } else {
-            0f
+            calmNightDesalCarryHours
         }
 
         val coldFlowM3s = if (otecNetMw > 0f) inputs.otecInstalledMw * 3.2f else 0f
-        val brineFlowM3s = (actualDesalMgd * MGD_TO_M3_DAY) / 86400f
+        val brineFlowM3s = (brineOutflowMgd * MGD_TO_M3_DAY) / 86400f
         val totalOtecReturnFlowM3s = coldFlowM3s * 2.2f
         val salinityDeltaPpt = if (totalOtecReturnFlowM3s + brineFlowM3s > 0.1f) {
             (brineFlowM3s * 35f) / (totalOtecReturnFlowM3s + brineFlowM3s)
@@ -152,6 +266,148 @@ object MegasystemPhysicsEngine {
         val seasonalStress = simulateSeasonalStress(inputs)
         val annualEnergyGwh = seasonalStress.monthlyPoints.sumOf { it.totalGenGwh.toDouble() }.toFloat()
             .coerceAtLeast(1f)
+        val annualAverageGenMw = (annualEnergyGwh * 1000f) / 8760f
+        val annualCapacityFactorPct = if (totalInstalledMw > 0.1f) {
+            (annualAverageGenMw / totalInstalledMw) * 100f
+        } else {
+            0f
+        }
+        // Firm weather-independent continuous baseload is net OTEC (Wind & Solar are variable)
+        val firmBaseloadMw = otecNetMw
+
+        // Close Zero-Sum Energy Ledger (P0-1): Sources == Uses + Losses + Export/Curtailment
+        val totalSupplyMw = windMw + solarMw + waveMw + otecNetMw + hydroDischargeMw
+        val totalAllocatedMw = gridServedMw + actualDesalMw + actualH2Mw + actualCloudMw +
+            hydroChargeMw + auxLossesMw + gridExportMw + curtailedMw
+        val ledgerResidualMw = totalSupplyMw - totalAllocatedMw
+        val supplyDenom = max(totalSupplyMw, 0.01f)
+
+        val energyLedger = buildList {
+            add(
+                EnergyLedgerLine(
+                    id = "src_wind",
+                    label = "Offshore Wind",
+                    mw = windMw,
+                    shareOfSupplyPct = (windMw / supplyDenom) * 100f,
+                    isSource = true,
+                    assumption = "${String.format("%.1f", inputs.windSpeedMs)} m/s wind on ${inputs.windInstalledMw.roundToInt()} MW installed (cut-in 3.0, rated 11.5, cut-out 25.0 m/s; array/wake losses included).",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "src_solar",
+                    label = "Floating Solar PV",
+                    mw = solarMw,
+                    shareOfSupplyPct = (solarMw / supplyDenom) * 100f,
+                    isSource = true,
+                    assumption = "${inputs.solarIrradianceWm2.roundToInt()} W/m² irradiance × ${inputs.solarInstalledMw.roundToInt()} MW installed × 0.86 marine-cooled DC/AC derate.",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "src_wave",
+                    label = "Wave Energy",
+                    mw = waveMw,
+                    shareOfSupplyPct = (waveMw / supplyDenom) * 100f,
+                    isSource = true,
+                    assumption = "${String.format("%.1f", inputs.waveHeightM)} m swell on ${inputs.waveInstalledMw.roundToInt()} MW installed (storm-locked >5.5 m; integrated pilot TRL 6–7).",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "src_otec",
+                    label = "OTEC Net Baseload",
+                    mw = otecNetMw,
+                    shareOfSupplyPct = (otecNetMw / supplyDenom) * 100f,
+                    isSource = true,
+                    assumption = "Gross ${String.format("%.1f", otecGrossMw)} MW minus ${String.format("%.1f", otecParasiticMw)} MW cold-water pumping parasitics @ ΔT ${String.format("%.1f", deltaT)}°C (${inputs.otecInstalledMw.roundToInt()} MW installed).",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "src_hydro_discharge",
+                    label = "Gravity Hydro Discharge",
+                    mw = hydroDischargeMw,
+                    shareOfSupplyPct = (hydroDischargeMw / supplyDenom) * 100f,
+                    isSource = true,
+                    assumption = "Fuel-free turbine discharge from ${currentStoredMwh.roundToInt()} MWh upper basin (89% turbine efficiency; returns stored energy, not new generation).",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "use_grid",
+                    label = "Coastal Grid Served",
+                    mw = gridServedMw,
+                    shareOfSupplyPct = (gridServedMw / supplyDenom) * 100f,
+                    isSource = false,
+                    assumption = "Dispatch priority '${inputs.dispatchPriority.label}'; target demand ${gridDemand.roundToInt()} MW (deficit ${String.format("%.1f", gridDeficitMw)} MW).",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "use_desal",
+                    label = "SWRO Desalination (All-In)",
+                    mw = actualDesalMw,
+                    shareOfSupplyPct = (actualDesalMw / supplyDenom) * 100f,
+                    isSource = false,
+                    assumption = "Modeled at 3.50 kWh/m³ all-in (intake, RO, ERD, brine, distribution) for ${String.format("%.1f", actualDesalMgd)} MGD. ARPA-E 2.40 kWh/m³ target = ${String.format("%.1f", desalArpaETargetMw)} MW.",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "use_h2",
+                    label = "Green H₂ + 350-bar Comp.",
+                    mw = actualH2Mw,
+                    shareOfSupplyPct = (actualH2Mw / supplyDenom) * 100f,
+                    isSource = false,
+                    assumption = "PEM electrolysis @ 54 kWh/kg incl. 350-bar compression (liquefaction excluded) yielding ${String.format("%,d", actualH2KgDay.roundToInt())} kg/day H₂.",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "use_cloud",
+                    label = "Cloud Tower (Research)",
+                    mw = actualCloudMw,
+                    shareOfSupplyPct = (actualCloudMw / supplyDenom) * 100f,
+                    isSource = false,
+                    assumption = "TRL 3–4 atmospheric atomizer & telemetry pilot; draws power only and contributes 0 MW / 0 MGD to Phase-1 headline output.",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "use_hydro_charge",
+                    label = "Gravity Hydro Charging",
+                    mw = hydroChargeMw,
+                    shareOfSupplyPct = (hydroChargeMw / supplyDenom) * 100f,
+                    isSource = false,
+                    assumption = "Seawater pumping into upper basin (${head.roundToInt()} m head, 88% pump eff., 78% round-trip). Absorbs surplus renewables before export.",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "use_aux_losses",
+                    label = "Array, Transformer & Aux Losses",
+                    mw = auxLossesMw,
+                    shareOfSupplyPct = (auxLossesMw / supplyDenom) * 100f,
+                    isSource = false,
+                    assumption = "3.5% electrical collection cables, offshore substation transformers, switchgear, and SCADA auxiliary loads.",
+                ),
+            )
+            add(
+                EnergyLedgerLine(
+                    id = "use_export",
+                    label = if (curtailedMw > 0.05f) "Islanded Curtailment / Export" else "Net Grid Export",
+                    mw = gridExportMw + curtailedMw,
+                    shareOfSupplyPct = ((gridExportMw + curtailedMw) / supplyDenom) * 100f,
+                    isSource = false,
+                    assumption = if (curtailedMw > 0.05f) {
+                        "Subsea interconnect breaker open (Islanded fault): excess ${String.format("%.1f", curtailedMw)} MW curtailed/dumped cleanly."
+                    } else {
+                        "Residual clean surplus delivered to mainland/island utility interconnect after local loads and upper basin charging."
+                    },
+                ),
+            )
+        }
 
         // Realistic Capital & Levelized Economics
         val powerCapexM = (inputs.windInstalledMw * CAPEX_WIND_M_PER_MW) +
@@ -174,7 +430,7 @@ object MegasystemPhysicsEngine {
 
         val annualDesalM3 = max(actualDesalM3Day, 1f) * 365f * (seasonalStress.waterReliabilityPct / 100f).coerceIn(0.75f, 0.96f)
         val annualDesalCapOpexUsd = desalCapexM * 1_000_000f * (CRF_25YR + 0.032f)
-        val annualDesalEnergyUsd = annualDesalM3 * 3.5f * (lcoeUsdPerMwh / 1000f)
+        val annualDesalEnergyUsd = annualDesalM3 * DESAL_ALL_IN_KWH_M3 * (lcoeUsdPerMwh / 1000f)
         val lcowUsdPerM3 = (annualDesalCapOpexUsd + annualDesalEnergyUsd) / annualDesalM3
 
         val annualH2Kg = max(actualH2KgDay, 1f) * 365f * 0.90f
@@ -195,21 +451,42 @@ object MegasystemPhysicsEngine {
             otecDeltaTC = deltaT,
             otecCarnotLimitPct = carnotPct,
             totalRenewableMw = totalRenewableMw,
+            totalInstalledMw = totalInstalledMw,
+            annualAverageGenMw = annualAverageGenMw,
+            annualCapacityFactorPct = annualCapacityFactorPct,
+            firmBaseloadMw = firmBaseloadMw,
+            auxLossesMw = auxLossesMw,
+            totalSupplyMw = totalSupplyMw,
+            totalAllocatedMw = totalAllocatedMw,
+            ledgerResidualMw = ledgerResidualMw,
+            energyLedger = energyLedger,
             gridServedMw = gridServedMw,
             gridExportMw = gridExportMw,
             gridDeficitMw = gridDeficitMw,
             desalPowerMw = actualDesalMw,
+            desalSpecificEnergyKwhM3 = DESAL_ALL_IN_KWH_M3,
+            desalArpaETargetKwhM3 = DESAL_ARPA_E_TARGET_KWH_M3,
+            desalArpaETargetMw = desalArpaETargetMw,
             actualDesalMgd = actualDesalMgd,
             actualDesalM3Day = actualDesalM3Day,
+            seawaterIntakeMgd = seawaterIntakeMgd,
+            brineOutflowMgd = brineOutflowMgd,
+            swroRecoveryRatio = SWRO_RECOVERY_RATIO,
             householdsWaterServed = householdsServed,
             hydrogenPowerMw = actualH2Mw,
+            electrolyzerInstalledMw = electrolyzerInstalledMw,
             actualHydrogenKgDay = actualH2KgDay,
             oxygenByproductKgDay = oxygenKgDay,
             electrolyzerWaterMgd = electrolyzerWaterMgd,
+            electrolyzerProcessWaterMgd = electrolyzerProcessWaterMgd,
             cloudResearchMw = actualCloudMw,
             totalDemandMw = totalDemandMw,
             hydroChargeMw = hydroChargeMw,
             hydroDischargeMw = hydroDischargeMw,
+            maxHydroRatedMw = maxHydroPowerMw,
+            storageRoundTripEffPct = storageRoundTripEffPct,
+            hoursAtRatedDischarge = hoursAtRatedDischarge,
+            calmNightDesalCarryHours = calmNightDesalCarryHours,
             storageCapacityMwh = inputs.storageCapacityMwh,
             currentStoredMwh = currentStoredMwh,
             storageAutonomyHours = autonomyHours,
@@ -563,30 +840,330 @@ object MegasystemPhysicsEngine {
         feasibilityInputs: FeasibilityInputs,
         report: FeasibilityReport,
     ): String = buildString {
-        appendLine("BENNU OCEAN GENESIS — PHASE-1 ENGINEERING BRIEF")
-        appendLine("Scenario: ${inputs.preset.label}")
+        appendLine("BENNU OCEAN GENESIS — PHASE-1 CAPACITY BRIEF (${MegasystemData.MODEL_VERSION})")
+        appendLine("Site: ${feasibilityInputs.sitePreset.label} | Scenario: ${inputs.preset.label}")
+        appendLine("Modeled engineering capacity brief — not measured plant output.")
         appendLine("----------------------------------------")
-        appendLine("GENERATION (${outputs.totalRenewableMw.roundToInt()} MW Total)")
-        appendLine("• Offshore Wind: ${outputs.windMw.roundToInt()} / ${inputs.windInstalledMw.roundToInt()} MW @ ${String.format("%.1f", inputs.windSpeedMs)} m/s")
-        appendLine("• Floating Solar: ${outputs.solarMw.roundToInt()} / ${inputs.solarInstalledMw.roundToInt()} MW @ ${inputs.solarIrradianceWm2.roundToInt()} W/m²")
-        appendLine("• Wave Energy: ${String.format("%.1f", outputs.waveMw)} / ${inputs.waveInstalledMw.roundToInt()} MW @ ${String.format("%.1f", inputs.waveHeightM)} m Hs")
-        appendLine("• OTEC Baseload: ${outputs.otecNetMw.roundToInt()} MW net (ΔT ${String.format("%.1f", outputs.otecDeltaTC)}°C, ${outputs.otecColdFlowM3s.roundToInt()} m³/s deep water)")
+        appendLine("GENERATION (${outputs.totalRenewableMw.roundToInt()} MW Inst. / ${outputs.totalInstalledMw.roundToInt()} MW Cap / ${outputs.annualAverageGenMw.roundToInt()} MW Ann. Avg)")
+        appendLine("• Offshore Wind: ${outputs.windMw.roundToInt()} MW Inst. (${inputs.windInstalledMw.roundToInt()} MW cap @ ${String.format("%.1f", inputs.windSpeedMs)} m/s)")
+        appendLine("• Floating Solar: ${outputs.solarMw.roundToInt()} MW Inst. (${inputs.solarInstalledMw.roundToInt()} MW cap @ ${inputs.solarIrradianceWm2.roundToInt()} W/m²)")
+        appendLine("• Wave Energy [Pilot]: ${String.format("%.1f", outputs.waveMw)} MW Inst. (${inputs.waveInstalledMw.roundToInt()} MW cap @ ${String.format("%.1f", inputs.waveHeightM)} m Hs)")
+        appendLine("• OTEC Baseload [Pilot]: ${outputs.otecNetMw.roundToInt()} MW net (${String.format("%.1f", outputs.otecGrossMw)} gross − ${String.format("%.1f", outputs.otecParasiticMw)} pump @ ΔT ${String.format("%.1f", outputs.otecDeltaTC)}°C, ${outputs.otecColdFlowM3s.roundToInt()} m³/s)")
         appendLine()
-        appendLine("COUPLED OUTPUTS & STORAGE")
-        appendLine("• Grid Served: ${outputs.gridServedMw.roundToInt()} MW (Export: ${outputs.gridExportMw.roundToInt()} MW)")
-        appendLine("• SWRO Fresh Water: ${String.format("%.1f", outputs.actualDesalMgd)} MGD (~${String.format("%,d", outputs.householdsWaterServed)} households)")
-        appendLine("• Green Hydrogen: ${String.format("%,d", outputs.actualHydrogenKgDay.roundToInt())} kg/day H₂ + ${String.format("%,d", outputs.oxygenByproductKgDay.roundToInt())} kg/day O₂")
-        appendLine("• Gravity Storage: ${String.format("%.2f", outputs.currentStoredMwh / 1000f)} / ${String.format("%.2f", outputs.storageCapacityMwh / 1000f)} GWh (${String.format("%.2f", outputs.reservoirVolumeMillionM3)}M m³ @ ${inputs.reservoirHeadM.roundToInt()} m head)")
-        appendLine("• Outflow Dilution: +${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt ΔS (${String.format("%.1f", outputs.blendedOutflowTempC)}°C blended plume)")
+        appendLine("ZERO-SUM ENERGY LEDGER (Supply ${String.format("%.1f", outputs.totalSupplyMw)} − Allocated ${String.format("%.1f", outputs.totalAllocatedMw)} = ${String.format("%.2f", outputs.ledgerResidualMw)} MW)")
+        appendLine("• Grid Served: ${String.format("%.1f", outputs.gridServedMw)} MW | Export/Curtailment: ${String.format("%.1f", outputs.gridExportMw)} MW | Aux Losses (3.5%): ${String.format("%.1f", outputs.auxLossesMw)} MW")
+        appendLine("• SWRO Desalination: ${String.format("%.1f", outputs.desalPowerMw)} MW all-in (${String.format("%.2f", outputs.desalSpecificEnergyKwhM3)} kWh/m³) | ARPA-E Target: ${String.format("%.1f", outputs.desalArpaETargetMw)} MW (${String.format("%.2f", outputs.desalArpaETargetKwhM3)} kWh/m³ target)")
+        appendLine("• Fresh Water Balance: ${String.format("%.1f", outputs.seawaterIntakeMgd)} MGD intake = ${String.format("%.1f", outputs.actualDesalMgd)} MGD product + ${String.format("%.1f", outputs.brineOutflowMgd)} MGD brine (~${String.format("%,d", outputs.householdsWaterServed)} homes @ 300 gal/home/d)")
+        appendLine("• Green H₂ (54 kWh/kg incl. 350 bar, excl. liq.): ${String.format("%.1f", outputs.hydrogenPowerMw)} MW -> ${String.format("%.1f", outputs.actualHydrogenKgDay / 1000f)} t/d H₂ + ${String.format("%.1f", outputs.oxygenByproductKgDay / 1000f)} t/d O₂ (~${String.format("%.3f", outputs.electrolyzerWaterMgd)} MGD stoich.)")
+        appendLine("• Cloud Tower [Research TRL 3–4]: ${String.format("%.1f", outputs.cloudResearchMw)} MW draw (0.0 MW / 0.0 MGD credited)")
+        appendLine("• Gravity Hydro (Fuel-free, 78% RTE): +${String.format("%.1f", outputs.hydroChargeMw)} charge / −${String.format("%.1f", outputs.hydroDischargeMw)} discharge | ${outputs.currentStoredMwh.roundToInt()} / ${outputs.storageCapacityMwh.roundToInt()} MWh (${String.format("%.1f", outputs.calmNightDesalCarryHours)}h calm-night carry)")
         appendLine()
-        appendLine("REALISTIC ECONOMICS & IMPACT")
-        appendLine("• Est. Phase-1 CapEx: $${String.format("%.2f", outputs.estimatedCapexBillions)}B")
-        appendLine("• Annual Clean Energy: ${String.format("%,d", outputs.annualEnergyGwh.roundToInt())} GWh/yr")
-        appendLine("• LCOE / LCOW / LCOH: $${outputs.lcoeUsdPerMwh.roundToInt()}/MWh | $${String.format("%.2f", outputs.lcowUsdPerM3)}/m³ | $${String.format("%.2f", outputs.lcohUsdPerKg)}/kg H₂")
-        appendLine("• CO₂ Avoided: ${String.format("%,d", outputs.co2AvoidedTonnesYr.roundToInt())} tonnes/yr")
-        appendLine("• 12-Month Stress Test: ${String.format("%.1f", outputs.seasonalStress.annualReliabilityPct)}% grid reliability (${outputs.seasonalStress.annualGridDeficitHours} deficit hrs/yr), ${String.format("%.1f", outputs.seasonalStress.waterReliabilityPct)}% water uptime, min hydro SoC ${outputs.seasonalStress.minStorageSocPct.roundToInt()}%")
-        appendLine()
-        appendLine("SITE FEASIBILITY (${feasibilityInputs.sitePreset.label})")
-        appendLine("• Score: ${report.overallScore}/100 — ${report.overallVerdict}")
+        appendLine("ECONOMICS, STRESS TEST & FEASIBILITY")
+        appendLine("• Est. CapEx Range: $${String.format("%.2f", outputs.estimatedCapexBillions)}B | Annual Energy: ${String.format("%,d", outputs.annualEnergyGwh.roundToInt())} GWh/yr (${outputs.annualCapacityFactorPct.roundToInt()}% CF)")
+        appendLine("• LCOE / LCOW / LCOH: $${outputs.lcoeUsdPerMwh.roundToInt()}/MWh | $${String.format("%.2f", outputs.lcowUsdPerM3)}/m³ | $${String.format("%.2f", outputs.lcohUsdPerKg)}/kg H₂ (pending pilot O&M)")
+        appendLine("• 8,760-hr Reliability: ${String.format("%.1f", outputs.seasonalStress.annualReliabilityPct)}% grid, ${String.format("%.1f", outputs.seasonalStress.waterReliabilityPct)}% water, min SoC ${outputs.seasonalStress.minStorageSocPct.roundToInt()}%")
+        appendLine("• Site Feasibility (${feasibilityInputs.sitePreset.label}): ${report.overallScore}/100 — ${report.overallVerdict}")
+    }
+
+    /**
+     * Evaluates instantaneous system telemetry at a specific hour (0..23) for the Dashboard scrubber.
+     */
+    fun simulateForHour(inputs: SimulationInputs, baseOutputs: SimulationOutputs, hour: Int): SimulationOutputs {
+        val h = hour.coerceIn(0, 23)
+        val windDiurnal = (inputs.windSpeedMs * (0.88f + 0.18f * sin((h - 9) * PI / 12.0).toFloat())).coerceIn(0f, 24f)
+        val solarFactor = if (h in 6..18) {
+            max(0f, cos(((h - 12.5) / 6.5) * (PI / 2.0)).toFloat()).pow(1.25f)
+        } else {
+            0f
+        }
+        val peakIrr = max(inputs.solarIrradianceWm2, 650f)
+        val gridMultiplier = when (h) {
+            in 0..5 -> 0.72f
+            in 6..9 -> 0.95f
+            in 10..15 -> 0.90f
+            in 16..20 -> 1.32f
+            else -> 0.92f
+        }
+        val cycleSoc = baseOutputs.hourlyCycle.getOrNull(h)?.storageSocPct ?: inputs.initialStoragePct
+        val hourlyInputs = inputs.copy(
+            windSpeedMs = windDiurnal,
+            solarIrradianceWm2 = peakIrr * solarFactor,
+            gridDemandMw = (inputs.gridDemandMw * gridMultiplier).coerceIn(50f, 450f),
+            initialStoragePct = cycleSoc.coerceIn(10f, 95f),
+        )
+        return simulate(hourlyInputs)
+    }
+
+    /**
+     * Evaluates real-time operational threshold alarms for the SCADA Alarms & Fault Lab.
+     */
+    fun evaluateScadaAlarms(inputs: SimulationInputs, outputs: SimulationOutputs): List<ScadaAlarm> {
+        val alarms = mutableListOf<ScadaAlarm>()
+
+        if (inputs.faultMode != ScadaFaultMode.NONE) {
+            alarms += ScadaAlarm(
+                id = "fault_${inputs.faultMode.name.lowercase()}",
+                severity = AlarmSeverity.CRITICAL,
+                subsystem = inputs.faultMode.shortLabel,
+                title = inputs.faultMode.label,
+                detail = inputs.faultMode.summary,
+                mitigation = when (inputs.faultMode) {
+                    ScadaFaultMode.OTEC_PIPE_FOULING -> "Schedule pigging/chlorination pulse on 800 m cold pipe; draw hydro reserve."
+                    ScadaFaultMode.GRID_ISLANDED -> "Hold coastal hospital/water frequency at 60.0 Hz via Powerhouse turbines."
+                    ScadaFaultMode.STORM_CUTOUT -> "Lock floating wind pitch; switch to Storm Survival dispatch until wind < 23 m/s."
+                    ScadaFaultMode.SWRO_TRAIN_OFFLINE -> "Maintain 65% municipal RO flow and blend brackish reserve buffer."
+                    ScadaFaultMode.NONE -> ""
+                },
+            )
+        }
+
+        if (outputs.gridDeficitMw > 1f) {
+            alarms += ScadaAlarm(
+                id = "grid_deficit",
+                severity = AlarmSeverity.CRITICAL,
+                subsystem = "Powerhouse Dispatch",
+                title = "Unserved Baseload Deficit (-${outputs.gridDeficitMw.roundToInt()} MW)",
+                detail = "Combined renewables plus hydro turbine discharge fell short of active coastal demand.",
+                mitigation = "Switch Dispatch Priority to Storm Survival or increase Storage / Wind capacity.",
+            )
+        }
+
+        val socPct = (outputs.currentStoredMwh / max(outputs.storageCapacityMwh, 1f)) * 100f
+        if (socPct < 20f) {
+            alarms += ScadaAlarm(
+                id = "hydro_soc_low",
+                severity = if (socPct < 12f) AlarmSeverity.CRITICAL else AlarmSeverity.WARNING,
+                subsystem = "Upper Reservoir",
+                title = "Gravity Hydro Reserve Low (${socPct.roundToInt()}% SoC)",
+                detail = "Only ${String.format("%.1f", outputs.storageAutonomyHours)} hours of turbine autonomy remaining.",
+                mitigation = "Curtail H₂ export or wait for midday solar surplus to pump upper reservoir.",
+            )
+        }
+
+        if (outputs.brineSalinityDeltaPpt > 1.0f) {
+            alarms += ScadaAlarm(
+                id = "brine_salinity",
+                severity = if (outputs.brineSalinityDeltaPpt > 2.2f) AlarmSeverity.CRITICAL else AlarmSeverity.WARNING,
+                subsystem = "Nutrient Outflow",
+                title = "Brine Plume ΔS Above +1.0 ppt (+${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt)",
+                detail = "RO concentrate exceeds ideal 1:12 OTEC return-water dilution ratio.",
+                mitigation = "Increase OTEC cold-water flow or stage multi-port subsea diffuser dilution.",
+            )
+        }
+
+        if (outputs.otecDeltaTC < 18.0f) {
+            alarms += ScadaAlarm(
+                id = "otec_deltat",
+                severity = AlarmSeverity.WARNING,
+                subsystem = "OTEC Loop",
+                title = "Low Ocean Thermal Gradient (ΔT ${String.format("%.1f", outputs.otecDeltaTC)}°C)",
+                detail = "Closed-loop Rankine efficiency drops sharply below 18°C ΔT.",
+                mitigation = "Verify deep intake at 800–1,000 m or prioritize Wind + Solar + Gravity Hydro.",
+            )
+        }
+
+        if (outputs.seasonalStress.annualGridDeficitHours > 40) {
+            alarms += ScadaAlarm(
+                id = "seasonal_deficit",
+                severity = AlarmSeverity.WARNING,
+                subsystem = "8,760-Hr Stress",
+                title = "Annual Deficit Risk (${outputs.seasonalStress.annualGridDeficitHours} hrs/yr)",
+                detail = "Multi-day coastal wind lulls drop worst-case SoC to ${outputs.seasonalStress.minStorageSocPct.roundToInt()}%.",
+                mitigation = "Run Auto-Optimize Sizing in Simulator to achieve >=99.5% annual reliability.",
+            )
+        }
+
+        if (alarms.isEmpty()) {
+            alarms += ScadaAlarm(
+                id = "all_nominal",
+                severity = AlarmSeverity.NOMINAL,
+                subsystem = "SCADA Master",
+                title = "All 11 Megasystem Subsystems Nominal",
+                detail = "Brine dilution (+${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt), hydro reserve (${socPct.roundToInt()}%), and OTEC ΔT (${String.format("%.1f", outputs.otecDeltaTC)}°C) within EPA/NOAA guardrails.",
+                mitigation = "Ready for continuous automated coastal dispatch.",
+            )
+        }
+        return alarms
+    }
+
+    /**
+     * Turbulent multi-port diffuser dilution profile downstream of Nutrient-Rich Outflow.
+     */
+    fun computePlumeProfile(inputs: SimulationInputs, outputs: SimulationOutputs): List<PlumeDispersionPoint> {
+        val initialSalinity = outputs.brineSalinityDeltaPpt.coerceAtLeast(0.05f)
+        val initialTempDelta = (outputs.blendedOutflowTempC - inputs.surfaceTempC)
+        val distances = listOf(0, 25, 50, 100, 250, 500)
+        return distances.map { d ->
+            val dilution = 1f + 0.14f * d + 0.0012f * d * d
+            PlumeDispersionPoint(
+                distanceMeters = d,
+                salinityDeltaPpt = initialSalinity / dilution,
+                tempDeltaC = initialTempDelta / dilution,
+                nitrateUmolL = (if (outputs.otecColdFlowM3s > 1f) 26f else 2f) / dilution,
+            )
+        }
+    }
+
+    /**
+     * Fast local parameter sweep to achieve >=99% water reliability at minimum LCOE.
+     */
+    fun autoOptimizeSizing(inputs: SimulationInputs): OptimizationRecommendation {
+        val beforeOutputs = simulate(inputs)
+        var bestInputs = inputs
+        var bestOutputs = beforeOutputs
+        var bestScore = Float.MAX_VALUE
+
+        val windCandidates = listOf(200f, 275f, 350f, 425f, 500f)
+        val solarCandidates = listOf(125f, 200f, 275f)
+        val otecCandidates = listOf(75f, 125f, 175f)
+        val storageCandidates = listOf(1500f, 2500f, 3500f, 4500f)
+
+        for (w in windCandidates) {
+            for (s in solarCandidates) {
+                for (o in otecCandidates) {
+                    for (st in storageCandidates) {
+                        val candidate = inputs.copy(
+                            preset = SimulationPreset.CUSTOM,
+                            windInstalledMw = w,
+                            solarInstalledMw = s,
+                            otecInstalledMw = o,
+                            storageCapacityMwh = st,
+                        )
+                        val out = simulate(candidate)
+                        val waterPenalty = max(0f, 99.5f - out.seasonalStress.waterReliabilityPct) * 28f
+                        val gridPenalty = max(0f, 98.5f - out.seasonalStress.annualReliabilityPct) * 18f
+                        val score = out.lcoeUsdPerMwh + waterPenalty + gridPenalty
+                        if (score < bestScore) {
+                            bestScore = score
+                            bestInputs = candidate
+                            bestOutputs = out
+                        }
+                    }
+                }
+            }
+        }
+
+        return OptimizationRecommendation(
+            optimizedInputs = bestInputs,
+            beforeLcoeUsdMwh = beforeOutputs.lcoeUsdPerMwh,
+            afterLcoeUsdMwh = bestOutputs.lcoeUsdPerMwh,
+            beforeWaterUptimePct = beforeOutputs.seasonalStress.waterReliabilityPct,
+            afterWaterUptimePct = bestOutputs.seasonalStress.waterReliabilityPct,
+            summary = "Sized ${bestInputs.windInstalledMw.roundToInt()} MW Wind + ${bestInputs.solarInstalledMw.roundToInt()} MW Solar + ${bestInputs.otecInstalledMw.roundToInt()} MW OTEC + ${String.format("%.1f", bestInputs.storageCapacityMwh / 1000f)} GWh Hydro.",
+        )
+    }
+
+    /**
+     * 25-year project finance & sensitivity tornado evaluation (IRR, NPV, payback, 45V H2 PTC, 30% ITC).
+     */
+    fun evaluateFinancials(
+        inputs: SimulationInputs,
+        outputs: SimulationOutputs,
+        fin: FinanceInputs,
+    ): FinancialAnalysisReport {
+        fun calcMetrics(f: FinanceInputs, capexScale: Float = 1f): Triple<Float, Float, Float> {
+            val grossCapexM = outputs.estimatedCapexBillions * 1000f * capexScale
+            val netCapexM = if (f.apply30PctItc) grossCapexM * 0.70f else grossCapexM
+
+            val annualGridExportAndServedGwh = outputs.annualEnergyGwh * 0.56f
+            val elecRevM = (annualGridExportAndServedGwh * 1000f * f.electricityTariffUsdMwh) / 1_000_000f
+            val annualWaterM3 = outputs.actualDesalM3Day * 365f * (outputs.seasonalStress.waterReliabilityPct / 100f)
+            val waterRevM = (annualWaterM3 * f.waterTariffUsdM3) / 1_000_000f
+            val annualH2Kg = outputs.actualHydrogenKgDay * 365f * 0.90f
+            val h2RevM = (annualH2Kg * f.h2OfftakeUsdKg) / 1_000_000f
+            val carbonRevM = (outputs.co2AvoidedTonnesYr * f.carbonCreditUsdTonne) / 1_000_000f
+            val ptcAnnualM = if (f.apply45vH2Credit) (annualH2Kg * 3.0f) / 1_000_000f else 0f
+
+            val revenueM = elecRevM + waterRevM + h2RevM + carbonRevM
+            val opexM = grossCapexM * 0.026f
+
+            val r = (f.waccPct / 100.0).coerceIn(0.01, 0.25)
+            var npvM = -netCapexM.toDouble()
+            for (yr in 1..25) {
+                val yrCredit = if (yr <= 10) ptcAnnualM else 0f
+                val cf = (revenueM - opexM + yrCredit).toDouble()
+                npvM += cf / (1.0 + r).pow(yr)
+            }
+
+            // Solve IRR via bisection in [-0.05..0.40]
+            var lo = -0.05
+            var hi = 0.40
+            for (iter in 0..32) {
+                val mid = (lo + hi) / 2.0
+                var valMid = -netCapexM.toDouble()
+                for (yr in 1..25) {
+                    val yrCredit = if (yr <= 10) ptcAnnualM else 0f
+                    val cf = (revenueM - opexM + yrCredit).toDouble()
+                    valMid += cf / (1.0 + mid).pow(yr)
+                }
+                if (valMid > 0) lo = mid else hi = mid
+            }
+            val irrPct = (((lo + hi) / 2.0) * 100.0).toFloat()
+            val avgCfM = max(revenueM - opexM + ptcAnnualM * 0.4f, 1f)
+            val payback = (netCapexM / avgCfM).coerceIn(1f, 35f)
+            return Triple(irrPct, (npvM / 1000.0).toFloat(), payback)
+        }
+
+        val grossCapexB = outputs.estimatedCapexBillions
+        val netCapexB = if (fin.apply30PctItc) grossCapexB * 0.70f else grossCapexB
+        val annualGridGwh = outputs.annualEnergyGwh * 0.56f
+        val elecRevM = (annualGridGwh * 1000f * fin.electricityTariffUsdMwh) / 1_000_000f
+        val annualWaterM3 = outputs.actualDesalM3Day * 365f * (outputs.seasonalStress.waterReliabilityPct / 100f)
+        val waterRevM = (annualWaterM3 * fin.waterTariffUsdM3) / 1_000_000f
+        val annualH2Kg = outputs.actualHydrogenKgDay * 365f * 0.90f
+        val h2RevM = (annualH2Kg * fin.h2OfftakeUsdKg) / 1_000_000f
+        val carbonRevM = (outputs.co2AvoidedTonnesYr * fin.carbonCreditUsdTonne) / 1_000_000f
+        val ptcM = if (fin.apply45vH2Credit) (annualH2Kg * 3.0f) / 1_000_000f else 0f
+        val totalRevM = elecRevM + waterRevM + h2RevM + carbonRevM
+        val totalOpexM = grossCapexB * 1000f * 0.026f
+
+        val (baseIrr, baseNpvB, payback) = calcMetrics(fin)
+
+        val sensitivity = listOf(
+            SensitivityBar(
+                factorLabel = "CapEx (±20%)",
+                lowIrrPct = calcMetrics(fin, 1.20f).first,
+                highIrrPct = calcMetrics(fin, 0.80f).first,
+                baseIrrPct = baseIrr,
+            ),
+            SensitivityBar(
+                factorLabel = "PPA Tariff (±$25/MWh)",
+                lowIrrPct = calcMetrics(fin.copy(electricityTariffUsdMwh = max(20f, fin.electricityTariffUsdMwh - 25f))).first,
+                highIrrPct = calcMetrics(fin.copy(electricityTariffUsdMwh = fin.electricityTariffUsdMwh + 25f)).first,
+                baseIrrPct = baseIrr,
+            ),
+            SensitivityBar(
+                factorLabel = "Water Offtake (±$0.50/m³)",
+                lowIrrPct = calcMetrics(fin.copy(waterTariffUsdM3 = max(0.4f, fin.waterTariffUsdM3 - 0.50f))).first,
+                highIrrPct = calcMetrics(fin.copy(waterTariffUsdM3 = fin.waterTariffUsdM3 + 0.50f)).first,
+                baseIrrPct = baseIrr,
+            ),
+            SensitivityBar(
+                factorLabel = "Green H₂ (±$1.50/kg)",
+                lowIrrPct = calcMetrics(fin.copy(h2OfftakeUsdKg = max(1.5f, fin.h2OfftakeUsdKg - 1.5f))).first,
+                highIrrPct = calcMetrics(fin.copy(h2OfftakeUsdKg = fin.h2OfftakeUsdKg + 1.5f)).first,
+                baseIrrPct = baseIrr,
+            ),
+            SensitivityBar(
+                factorLabel = "45V H₂ Tax Credit",
+                lowIrrPct = calcMetrics(fin.copy(apply45vH2Credit = false)).first,
+                highIrrPct = calcMetrics(fin.copy(apply45vH2Credit = true)).first,
+                baseIrrPct = baseIrr,
+            ),
+        ).sortedByDescending { abs(it.highIrrPct - it.lowIrrPct) }
+
+        return FinancialAnalysisReport(
+            grossCapexBillions = grossCapexB,
+            netCapexAfterItcBillions = netCapexB,
+            annualRevenueMillions = totalRevM,
+            annualOpexMillions = totalOpexM,
+            annualCreditsMillions = ptcM,
+            annualEbitdaMillions = totalRevM - totalOpexM + ptcM,
+            projectIrrPct = baseIrr,
+            npvBillions = baseNpvB,
+            paybackYears = payback,
+            sensitivityBars = sensitivity,
+        )
     }
 }
+

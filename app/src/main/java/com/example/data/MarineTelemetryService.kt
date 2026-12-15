@@ -64,9 +64,11 @@ object CoastalStationsCatalog {
             name = "Kailua-Kona, Hawaii",
             latitude = 19.64,
             longitude = -156.05,
-            deepTempC = 4.8f,
+            deepTempC = 5.0f,
             cliffHeadM = 290f,
-            note = "Steep volcanic shelf • Prime 22°C OTEC ΔT",
+            note = "3.2 km steep volcanic shelf • 21.5°C modeled OTEC ΔT",
+            shelfProfile = "Steep volcanic slope (3.2 km offshore to 800 m depth)",
+            refreshCadenceLabel = "15-min weather / 60-min marine API",
         ),
         CoastalBuoyStation(
             id = "scripps",
@@ -75,7 +77,9 @@ object CoastalStationsCatalog {
             longitude = -117.30,
             deepTempC = 6.2f,
             cliffHeadM = 240f,
-            note = "High water stress • Temperate Pacific swell",
+            note = "18.0 km continental shelf • 13.5°C ΔT (OTEC excluded)",
+            shelfProfile = "Broad shelf / canyon (~18.0 km to 800 m depth)",
+            refreshCadenceLabel = "15-min weather / 60-min marine API",
         ),
         CoastalBuoyStation(
             id = "atacama",
@@ -84,7 +88,9 @@ object CoastalStationsCatalog {
             longitude = -70.48,
             deepTempC = 5.4f,
             cliffHeadM = 460f,
-            note = "Extreme coastal solar + 460 m cliff head",
+            note = "9.5 km Humboldt trench • High solar + 460 m head",
+            shelfProfile = "9.5 km shelf drop to 800 m cold water",
+            refreshCadenceLabel = "15-min weather / 60-min marine API",
         ),
         CoastalBuoyStation(
             id = "canarias",
@@ -93,7 +99,9 @@ object CoastalStationsCatalog {
             longitude = -15.32,
             deepTempC = 7.0f,
             cliffHeadM = 350f,
-            note = "Atlantic trade winds • Desalination hub",
+            note = "4.8 km volcanic insular shelf • Atlantic trade winds",
+            shelfProfile = "Insular slope (4.8 km to 800 m depth)",
+            refreshCadenceLabel = "15-min weather / 60-min marine API",
         ),
         CoastalBuoyStation(
             id = "monterey",
@@ -102,7 +110,9 @@ object CoastalStationsCatalog {
             longitude = -122.00,
             deepTempC = 4.6f,
             cliffHeadM = 260f,
-            note = "Deep subsea canyon • Strong offshore wind",
+            note = "Subsea canyon cold water • Strong offshore wind",
+            shelfProfile = "Submarine canyon head (3.5 km to 800 m)",
+            refreshCadenceLabel = "15-min weather / 60-min marine API",
         ),
     )
 }
@@ -174,7 +184,10 @@ class MarineTelemetryService {
                         deepTempC = station.deepTempC,
                         cliffHeadM = station.cliffHeadM,
                         sstEstimated = sstEstimated,
-                        observedAtIso = marine?.time ?: weather?.time ?: "Live",
+                        observedAtIso = marine?.time ?: weather?.time ?: "Unknown",
+                        dataProvider = "Open-Meteo Weather & Marine API",
+                        refreshCadenceLabel = station.refreshCadenceLabel,
+                        fetchedAtEpochMs = System.currentTimeMillis(),
                     ),
                 )
             }

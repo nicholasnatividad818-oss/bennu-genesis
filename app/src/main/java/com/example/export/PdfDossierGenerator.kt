@@ -11,10 +11,12 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
 import com.example.R
+import com.example.domain.MegasystemData
 import com.example.model.FeasibilityInputs
 import com.example.model.FeasibilityReport
 import com.example.model.SimulationInputs
 import com.example.model.SimulationOutputs
+import com.example.ui.BuoyUiState
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
@@ -33,15 +35,19 @@ object PdfDossierGenerator {
         outputs: SimulationOutputs,
         feasibilityInputs: FeasibilityInputs,
         report: FeasibilityReport,
+        buoyState: BuoyUiState = BuoyUiState.Idle,
+        isProUnlocked: Boolean = false,
+        sponsorOrgName: String = "",
     ): File {
         val dir = File(context.cacheDir, "dossiers").apply { mkdirs() }
         val outFile = File(dir, "bennu_genesis_dossier.pdf")
 
         val pdf = PdfDocument()
         try {
-            drawPage1CoverAndBlueprint(pdf, context, siteName, inputs, outputs)
-            drawPage2SeasonalAndEconomics(pdf, outputs)
-            drawPage3FeasibilityAndGuardrails(pdf, feasibilityInputs, report)
+            drawPage1CoverAndBlueprint(pdf, context, siteName, inputs, outputs, buoyState, isProUnlocked, sponsorOrgName)
+            drawPage2LedgerAndAssumptions(pdf, inputs, outputs)
+            drawPage3SeasonalAndEconomics(pdf, outputs)
+            drawPage4FeasibilityAndSubsystems(pdf, feasibilityInputs, report)
 
             FileOutputStream(outFile).use { stream ->
                 pdf.writeTo(stream)
@@ -59,8 +65,21 @@ object PdfDossierGenerator {
         outputs: SimulationOutputs,
         feasibilityInputs: FeasibilityInputs,
         report: FeasibilityReport,
+        buoyState: BuoyUiState = BuoyUiState.Idle,
+        isProUnlocked: Boolean = false,
+        sponsorOrgName: String = "",
     ) {
-        val file = generateDossierFile(context, siteName, inputs, outputs, feasibilityInputs, report)
+        val file = generateDossierFile(
+            context = context,
+            siteName = siteName,
+            inputs = inputs,
+            outputs = outputs,
+            feasibilityInputs = feasibilityInputs,
+            report = report,
+            buoyState = buoyState,
+            isProUnlocked = isProUnlocked,
+            sponsorOrgName = sponsorOrgName,
+        )
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -68,10 +87,10 @@ object PdfDossierGenerator {
         )
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
-            putExtra(Intent.EXTRA_SUBJECT, "Bennu Ocean Genesis — Investor & Grant Dossier ($siteName)")
+            putExtra(Intent.EXTRA_SUBJECT, "Bennu Ocean Genesis — Investor & Engineering Dossier ($siteName)")
             putExtra(
                 Intent.EXTRA_TEXT,
-                "Attached is the Phase-1 engineering, 12-month stress-test, and coastal feasibility dossier for Bennu Ocean Genesis ($siteName).",
+                "Attached is the standalone 4-page engineering, zero-sum ledger, water/H2 mass-balance, and site feasibility dossier (${MegasystemData.MODEL_VERSION}) for $siteName.",
             )
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -85,10 +104,13 @@ object PdfDossierGenerator {
         siteName: String,
         inputs: SimulationInputs,
         outputs: SimulationOutputs,
+        buoyState: BuoyUiState,
+        isProUnlocked: Boolean,
+        sponsorOrgName: String,
     ) {
         val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create()
         val page = pdf.startPage(pageInfo)
-        renderPage1ToCanvas(page.canvas, context, siteName, inputs, outputs)
+        renderPage1ToCanvas(page.canvas, context, siteName, inputs, outputs, buoyState, isProUnlocked, sponsorOrgName)
         pdf.finishPage(page)
     }
 
@@ -98,6 +120,9 @@ object PdfDossierGenerator {
         siteName: String,
         inputs: SimulationInputs,
         outputs: SimulationOutputs,
+        buoyState: BuoyUiState = BuoyUiState.Idle,
+        isProUnlocked: Boolean = false,
+        sponsorOrgName: String = "",
     ) {
         val navyPaint = Paint().apply { color = Color.rgb(10, 26, 44) }
         val cyanPaint = Paint().apply { color = Color.rgb(3, 105, 161) }
@@ -108,114 +133,243 @@ object PdfDossierGenerator {
         }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 20f
+            textSize = 19f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(186, 230, 253)
-            textSize = 11f
+            textSize = 10.5f
         }
         val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(12, 31, 51)
-            textSize = 13f
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(51, 65, 85)
+            textSize = 9.5f
+        }
+
+        // Header banner with Site, Scenario, Model Version, and Date
+        c.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 94f, navyPaint)
+        c.drawText("BENNU OCEAN GENESIS — PHASE-1 TECHNICAL DOSSIER", MARGIN, 34f, titlePaint)
+        c.drawText(
+            "Model: ${MegasystemData.MODEL_VERSION} • Date: ${MegasystemData.MODEL_DATE} • Site: $siteName",
+            MARGIN,
+            54f,
+            subPaint,
+        )
+        val licenseTag = when {
+            isProUnlocked && sponsorOrgName.isNotBlank() -> "Sponsor: $sponsorOrgName (Bennu Pro)"
+            isProUnlocked -> "License: Bennu Pro Commercial Edition"
+            else -> "Dispatch: ${inputs.dispatchPriority.label}"
+        }
+        c.drawText("Scenario: ${inputs.preset.label} • $licenseTag", MARGIN, 72f, subPaint)
+
+        // Blueprint illustration
+        var y = 112f
+        c.drawText("1. Coastal Megasystem Architecture (11 Subsystems • Physics-Based Capacity Model)", MARGIN, y, sectionPaint)
+        y += 8f
+
+        val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.bennu_megasystem_blueprint)
+        if (bitmap != null) {
+            val targetW = PAGE_WIDTH - MARGIN * 2f
+            val targetH = (targetW * (bitmap.height.toFloat() / bitmap.width.toFloat())).coerceAtMost(290f)
+            val dest = RectF(MARGIN, y, MARGIN + targetW, y + targetH)
+            c.drawBitmap(bitmap, null, dest, null)
+            c.drawRect(dest, borderPaint)
+            y += targetH + 16f
+            bitmap.recycle()
+        } else {
+            y += 16f
+        }
+
+        // Modeled vs Measured + Buoy Source Box (P1-12)
+        val provBox = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 48f)
+        c.drawRect(provBox, Paint().apply { color = Color.rgb(241, 245, 249) })
+        c.drawRect(provBox, borderPaint)
+        val telemetrySourceLine = when (buoyState) {
+            is BuoyUiState.Success -> {
+                val r = buoyState.reading
+                "Data Source: LIVE ${r.dataProvider} • Station ${r.stationId.uppercase()} • Observed ${r.observedAtIso} (${r.refreshCadenceLabel})"
+            }
+            is BuoyUiState.Error -> "Data Source: OFFLINE/STALE FALLBACK — Using Scenario Defaults (${buoyState.message})"
+            else -> "Data Source: SCENARIO DEFAULTS (Not Live) — External buoy telemetry not loaded"
+        }
+        c.drawText(
+            "MODELED vs. MEASURED: Capacities, energy flows, & LCOE/LCOW/LCOH are physics-based Phase-1 modeled estimates.",
+            MARGIN + 8f,
+            y + 18f,
+            bodyPaint,
+        )
+        c.drawText(telemetrySourceLine, MARGIN + 8f, y + 35f, bodyPaint)
+        y += 62f
+
+        // Qualified KPI Grid (P0-4)
+        c.drawText("2. Phase-1 Headline Capacity Snapshot (Qualified MW Units)", MARGIN, y, sectionPaint)
+        y += 12f
+
+        val cardW = (PAGE_WIDTH - MARGIN * 2f - 12f) / 2f
+        val cardH = 68f
+        drawKpiBox(
+            c, MARGIN, y, cardW, cardH,
+            "POWER (INST. vs NAMEPLATE / AVG)",
+            "${outputs.totalRenewableMw.roundToInt()} MW Inst.",
+            "Cap ${outputs.totalInstalledMw.roundToInt()} MW • Avg ${outputs.annualAverageGenMw.roundToInt()} MW (${outputs.annualCapacityFactorPct.roundToInt()}% CF)",
+            cyanPaint, borderPaint,
+        )
+        drawKpiBox(
+            c, MARGIN + cardW + 12f, y, cardW, cardH,
+            "SWRO FRESH WATER (3.50 kWh/m³ ALL-IN)",
+            "${String.format("%.1f", outputs.actualDesalMgd)} MGD",
+            "~${String.format("%,d", outputs.householdsWaterServed)} homes @ 300 gal/h/d (ARPA-E target: 2.40)",
+            cyanPaint, borderPaint,
+        )
+        y += cardH + 12f
+        drawKpiBox(
+            c, MARGIN, y, cardW, cardH,
+            "GREEN H₂ (54 kWh/kg INCL. 350 BAR)",
+            "${String.format("%.1f", outputs.actualHydrogenKgDay / 1000f)} t/day",
+            "+${String.format("%.1f", outputs.oxygenByproductKgDay / 1000f)} t/d O₂ • ${String.format("%.1f", outputs.hydrogenPowerMw)} MW draw",
+            cyanPaint, borderPaint,
+        )
+        drawKpiBox(
+            c, MARGIN + cardW + 12f, y, cardW, cardH,
+            "GRAVITY HYDRO (FUEL-FREE • 78% RTE)",
+            "${outputs.currentStoredMwh.roundToInt()} / ${outputs.storageCapacityMwh.roundToInt()} MWh",
+            "${String.format("%.1f", outputs.hoursAtRatedDischarge)}h @ ${outputs.maxHydroRatedMw.roundToInt()} MW • ${String.format("%.1f", outputs.calmNightDesalCarryHours)}h night carry",
+            cyanPaint, borderPaint,
+        )
+
+        drawPageFooter(c, 1)
+    }
+
+    private fun drawPage2LedgerAndAssumptions(
+        pdf: PdfDocument,
+        inputs: SimulationInputs,
+        outputs: SimulationOutputs,
+    ) {
+        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 2).create()
+        val page = pdf.startPage(pageInfo)
+        renderPage2ToCanvas(page.canvas, inputs, outputs)
+        pdf.finishPage(page)
+    }
+
+    internal fun renderPage2ToCanvas(
+        c: Canvas,
+        inputs: SimulationInputs,
+        outputs: SimulationOutputs,
+    ) {
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(12, 31, 51)
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(12, 31, 51)
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(51, 65, 85)
+            textSize = 9.2f
+        }
+        val borderPaint = Paint().apply {
+            color = Color.rgb(203, 218, 232)
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+
+        var y = 44f
+        c.drawText("3. Zero-Sum Energy Allocation Ledger (Sources − Uses − Export = ${String.format("%.2f", outputs.ledgerResidualMw)} MW)", MARGIN, y, sectionPaint)
+        y += 14f
+
+        outputs.energyLedger.forEachIndexed { idx, line ->
+            val rowTop = y
+            val rowBg = Paint().apply {
+                color = if (idx % 2 == 0) Color.rgb(241, 245, 249) else Color.WHITE
+            }
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 21f, rowBg)
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 21f, borderPaint)
+            val tag = if (line.isSource) "[SOURCE]" else "[USE]   "
+            c.drawText("$tag ${line.label}", MARGIN + 8f, rowTop + 14f, bodyPaint)
+            c.drawText(
+                "${String.format("%.1f", line.mw)} MW (${line.shareOfSupplyPct.roundToInt()}%)",
+                MARGIN + 425f,
+                rowTop + 14f,
+                boldPaint,
+            )
+            y += 21f
+        }
+
+        y += 18f
+        c.drawText("4. Water, Desalination & Green Hydrogen Mass Balances", MARGIN, y, sectionPaint)
+        y += 14f
+        val balanceLines = listOf(
+            "• SWRO All-In SEC: 3.50 kWh/m³ (${String.format("%.1f", outputs.desalPowerMw)} MW) incl. intake, pre, RO, ERD, brine & dist.",
+            "• ARPA-E Target Comparison: 2.40 kWh/m³ target (~${String.format("%.1f", outputs.desalArpaETargetMw)} MW) — target only, not measured baseline.",
+            "• Water Mass Balance (50% recovery): Intake ${String.format("%.1f", outputs.seawaterIntakeMgd)} MGD = Product ${String.format("%.1f", outputs.actualDesalMgd)} MGD + Brine ${String.format("%.1f", outputs.brineOutflowMgd)} MGD.",
+            "• Homes Formula (~${String.format("%,d", outputs.householdsWaterServed)}): Product MGD ÷ 300 gal/home/d (100 gal/person × 2.8 persons + ~7% dist./comm.).",
+            "• H₂ Balance (${String.format("%.1f", outputs.electrolyzerInstalledMw)} MW PEM): 54 kWh/kg incl. 350-bar comp. (liq. excluded) -> ${String.format("%.1f", outputs.actualHydrogenKgDay / 1000f)} t/d H₂.",
+            "• Electrolyzer Process Water: ${String.format("%.3f", outputs.electrolyzerWaterMgd)} MGD stoich. (9 L/kg) / ${String.format("%.3f", outputs.electrolyzerProcessWaterMgd)} MGD raw w/ DI polishing.",
+            "• OTEC Loop (ΔT ${String.format("%.1f", outputs.otecDeltaTC)}°C): ${String.format("%.1f", outputs.otecGrossMw)} MW gross − ${String.format("%.1f", outputs.otecParasiticMw)} MW pump = ${String.format("%.1f", outputs.otecNetMw)} MW net credited.",
+        )
+        balanceLines.forEach { line ->
+            y = drawWrappedLine(c, line, MARGIN, y, PAGE_WIDTH - MARGIN * 2f, bodyPaint)
+            y += 2f
+        }
+
+        y += 14f
+        c.drawText("5. Standalone Assumptions Table (Reproduce All Headline Numbers)", MARGIN, y, sectionPaint)
+        y += 14f
+        val assumptions = listOf(
+            "Wind (${inputs.windInstalledMw.roundToInt()} MW cap)" to "Speed ${String.format("%.1f", inputs.windSpeedMs)} m/s • Cut-in 3.0 / Rated 11.5 / Cut-out 25.0 m/s • Max CF 91%",
+            "Solar (${inputs.solarInstalledMw.roundToInt()} MW cap)" to "Irradiance ${inputs.solarIrradianceWm2.roundToInt()} W/m² • 0.86 marine-cooled DC/AC derate factor",
+            "Hydro (${inputs.storageCapacityMwh.roundToInt()} MWh / ${inputs.reservoirHeadM.roundToInt()} m)" to "78.3% RTE (88% pump × 89% turb) • Initial SoC ${inputs.initialStoragePct.roundToInt()}% • Rated ${outputs.maxHydroRatedMw.roundToInt()} MW",
+            "Cloud Pilot (${inputs.cloudResearchEnabled})" to "Draws ${String.format("%.1f", outputs.cloudResearchMw)} MW TRL 3–4 load • Credits 0.0 MW & 0.0 MGD to headlines",
+            "Plant Aux & Fin." to "3.5% electrical/SCADA loss • 25-yr life @ ~6.2% WACC (CRF 0.0806) • 2.5% O&M",
+        )
+        assumptions.forEachIndexed { idx, (k, v) ->
+            val rowTop = y
+            val rowBg = Paint().apply {
+                color = if (idx % 2 == 0) Color.rgb(241, 245, 249) else Color.WHITE
+            }
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 22f, rowBg)
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 22f, borderPaint)
+            c.drawText(k, MARGIN + 8f, rowTop + 15f, boldPaint)
+            c.drawText(v, MARGIN + 155f, rowTop + 15f, bodyPaint)
+            y += 22f
+        }
+
+        drawPageFooter(c, 2)
+    }
+
+    private fun drawPage3SeasonalAndEconomics(
+        pdf: PdfDocument,
+        outputs: SimulationOutputs,
+    ) {
+        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 3).create()
+        val page = pdf.startPage(pageInfo)
+        renderPage3ToCanvas(page.canvas, outputs)
+        pdf.finishPage(page)
+    }
+
+    internal fun renderPage3ToCanvas(
+        c: Canvas,
+        outputs: SimulationOutputs,
+    ) {
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(12, 31, 51)
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(51, 65, 85)
             textSize = 10f
         }
-
-        // Header banner
-        c.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 96f, navyPaint)
-        c.drawText("BENNU OCEAN GENESIS", MARGIN, 40f, titlePaint)
-        c.drawText("PHASE-1 TECHNICAL, WATER & INVESTOR DOSSIER", MARGIN, 58f, subPaint)
-        c.drawText("Target Coastline: $siteName  •  Preset: ${inputs.preset.label}", MARGIN, 76f, subPaint)
-
-        // Blueprint illustration
-        var y = 116f
-        c.drawText("1. Integrated Coastal Megasystem Architecture", MARGIN, y, sectionPaint)
-        y += 10f
-
-        val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.bennu_megasystem_blueprint)
-        if (bitmap != null) {
-            val targetW = PAGE_WIDTH - MARGIN * 2f
-            val targetH = targetW * (bitmap.height.toFloat() / bitmap.width.toFloat())
-            val dest = RectF(MARGIN, y, MARGIN + targetW, y + targetH)
-            c.drawBitmap(bitmap, null, dest, null)
-            c.drawRect(dest, borderPaint)
-            y += targetH + 20f
-            bitmap.recycle()
-        } else {
-            y += 20f
-        }
-
-        // KPI Grid
-        c.drawText("2. Phase-1 Instantaneous & Daily Capacity Snapshot", MARGIN, y, sectionPaint)
-        y += 14f
-
-        val cardW = (PAGE_WIDTH - MARGIN * 2f - 12f) / 2f
-        val cardH = 68f
-        drawKpiBox(
-            c, MARGIN, y, cardW, cardH,
-            "CLEAN GENERATION",
-            "${outputs.totalRenewableMw.roundToInt()} MW",
-            "Wind ${outputs.windMw.roundToInt()} • Solar ${outputs.solarMw.roundToInt()} • OTEC ${outputs.otecNetMw.roundToInt()} MW",
-            cyanPaint, borderPaint,
-        )
-        drawKpiBox(
-            c, MARGIN + cardW + 12f, y, cardW, cardH,
-            "SWRO FRESH WATER",
-            "${String.format("%.1f", outputs.actualDesalMgd)} MGD",
-            "~${String.format("%,d", outputs.householdsWaterServed)} homes • +${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt ΔS",
-            cyanPaint, borderPaint,
-        )
-        y += cardH + 12f
-        drawKpiBox(
-            c, MARGIN, y, cardW, cardH,
-            "GREEN HYDROGEN + O2",
-            "${String.format("%,d", outputs.actualHydrogenKgDay.roundToInt())} kg/day",
-            "+${(outputs.oxygenByproductKgDay / 1000f).roundToInt()} t/day O2 • ${outputs.hydrogenPowerMw.roundToInt()} MW PEM",
-            cyanPaint, borderPaint,
-        )
-        drawKpiBox(
-            c, MARGIN + cardW + 12f, y, cardW, cardH,
-            "GRAVITY HYDRO STORAGE",
-            "${String.format("%.2f", outputs.storageCapacityMwh / 1000f)} GWh",
-            "${String.format("%.2f", outputs.reservoirVolumeMillionM3)}M m³ @ ${inputs.reservoirHeadM.roundToInt()} m cliff head",
-            cyanPaint, borderPaint,
-        )
-
-        y += cardH + 22f
-        c.drawText("Prepared by Bennu Genesis Engineering Suite • Realistic Phase-1 Benchmark Model", MARGIN, y, bodyPaint)
-        drawPageFooter(c, 1)
-    }
-
-    private fun drawPage2SeasonalAndEconomics(
-        pdf: PdfDocument,
-        outputs: SimulationOutputs,
-    ) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 2).create()
-        val page = pdf.startPage(pageInfo)
-        renderPage2ToCanvas(page.canvas, outputs)
-        pdf.finishPage(page)
-    }
-
-    internal fun renderPage2ToCanvas(
-        c: Canvas,
-        outputs: SimulationOutputs,
-    ) {
-        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(12, 31, 51)
-            textSize = 13f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(51, 65, 85)
-            textSize = 10.5f
-        }
         val boldBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(12, 31, 51)
-            textSize = 10.5f
+            textSize = 10f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val borderPaint = Paint().apply {
@@ -225,22 +379,21 @@ object PdfDossierGenerator {
         }
 
         var y = 46f
-        c.drawText("3. 12-Month (8,760-Hr) Seasonal Stress-Test", MARGIN, y, sectionPaint)
+        c.drawText("6. 12-Month (8,760-Hr) Seasonal Stress-Test", MARGIN, y, sectionPaint)
         y += 16f
         val stress = outputs.seasonalStress
         c.drawText(
-            "Grid Uptime: ${String.format("%.1f", stress.annualReliabilityPct)}%   •   Water Uptime: ${String.format("%.1f", stress.waterReliabilityPct)}%   •   Min Hydro SoC: ${stress.minStorageSocPct.roundToInt()}%   •   Curtailed: ${stress.annualCurtailedGwh.roundToInt()} GWh",
+            "Grid Uptime: ${String.format("%.1f", stress.annualReliabilityPct)}% • Water Uptime: ${String.format("%.1f", stress.waterReliabilityPct)}% • Min Hydro SoC: ${stress.minStorageSocPct.roundToInt()}% • Deficit: ${stress.annualGridDeficitHours} h/yr",
             MARGIN,
             y,
             bodyPaint,
         )
         y += 14f
 
-        // Vector Bar Chart for 12 Months
         val chartLeft = MARGIN
         val chartTop = y
         val chartW = PAGE_WIDTH - MARGIN * 2f
-        val chartH = 175f
+        val chartH = 165f
         c.drawRect(chartLeft, chartTop, chartLeft + chartW, chartTop + chartH, borderPaint)
 
         val maxGwh = max(
@@ -276,19 +429,18 @@ object PdfDossierGenerator {
             c.drawText(pt.monthLabel, left, chartTop + chartH - 5f, labelPaint)
         }
 
-        y += chartH + 28f
-        c.drawText("4. Phase-1 Capital & Levelized Economics (25-Year Asset Life)", MARGIN, y, sectionPaint)
-        y += 16f
+        y += chartH + 24f
+        c.drawText("7. Phase-1 Capital & Modeled Unit Benchmarks (Pending Pilot Data)", MARGIN, y, sectionPaint)
+        y += 14f
 
         val econRows = listOf(
-            "Estimated Phase-1 Integrated CapEx" to "$${String.format("%.2f", outputs.estimatedCapexBillions)} Billion USD",
-            "Annual Clean Electricity Generation" to "${String.format("%,d", outputs.annualEnergyGwh.roundToInt())} GWh / yr",
-            "Levelized Cost of Electricity (LCOE)" to "$${outputs.lcoeUsdPerMwh.roundToInt()} / MWh",
-            "Levelized Cost of SWRO Water (LCOW)" to "$${String.format("%.2f", outputs.lcowUsdPerM3)} / m³ (3.5 kWh/m³)",
-            "Levelized Cost of Green Hydrogen (LCOH)" to "$${String.format("%.2f", outputs.lcohUsdPerKg)} / kg H₂ (54 kWh/kg)",
+            "Estimated Phase-1 CapEx (Pre-ITC)" to "$${String.format("%.2f", outputs.estimatedCapexBillions)}B (range basis per module)",
+            "Annual Clean Generation & Avg" to "${String.format("%,d", outputs.annualEnergyGwh.roundToInt())} GWh/yr (${outputs.annualAverageGenMw.roundToInt()} MW Avg)",
+            "Modeled LCOE (25-Yr Asset Life)" to "$${outputs.lcoeUsdPerMwh.roundToInt()} / MWh (pilot O&M pending)",
+            "Modeled LCOW (All-In 3.50 kWh/m³)" to "$${String.format("%.2f", outputs.lcowUsdPerM3)} / m³ (pilot O&M pending)",
+            "Modeled LCOH (54 kWh/kg w/ 350 bar)" to "$${String.format("%.2f", outputs.lcohUsdPerKg)} / kg H₂ (pre-45V PTC)",
             "Annual CO₂ Displaced (CCGT + SMR)" to "${String.format("%,d", outputs.co2AvoidedTonnesYr.roundToInt())} tonnes CO₂ / yr",
-            "OTEC Thermal ΔT & Deep Cold Flow" to "${String.format("%.1f", outputs.otecDeltaTC)}°C • ${outputs.otecColdFlowM3s.roundToInt()} m³/s @ 800 m",
-            "Outflow Brine Salinity & Temp" to "+${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt ΔS • ${String.format("%.1f", outputs.blendedOutflowTempC)}°C plume",
+            "Outflow Salinity & Temp Mix" to "+${String.format("%.2f", outputs.brineSalinityDeltaPpt)} ppt ΔS • ${String.format("%.1f", outputs.blendedOutflowTempC)}°C",
         )
 
         econRows.forEachIndexed { idx, (label, value) ->
@@ -296,91 +448,103 @@ object PdfDossierGenerator {
             val rowBg = Paint().apply {
                 color = if (idx % 2 == 0) Color.rgb(241, 245, 249) else Color.WHITE
             }
-            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 26f, rowBg)
-            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 26f, borderPaint)
-            c.drawText(label, MARGIN + 10f, rowTop + 17f, bodyPaint)
-            c.drawText(value, MARGIN + 275f, rowTop + 17f, boldBodyPaint)
-            y += 26f
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 24f, rowBg)
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 24f, borderPaint)
+            c.drawText(label, MARGIN + 10f, rowTop + 16f, bodyPaint)
+            c.drawText(value, MARGIN + 260f, rowTop + 16f, boldBodyPaint)
+            y += 24f
         }
 
-        drawPageFooter(c, 2)
+        y += 20f
+        c.drawText("8. Phase-1 CapEx Ranges by Subsystem", MARGIN, y, sectionPaint)
+        y += 14f
+        MegasystemData.phase1CapexBreakdown.forEachIndexed { idx, slice ->
+            val rowTop = y
+            val rowBg = Paint().apply {
+                color = if (idx % 2 == 0) Color.rgb(241, 245, 249) else Color.WHITE
+            }
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 22f, rowBg)
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 22f, borderPaint)
+            c.drawText(slice.category, MARGIN + 8f, rowTop + 15f, bodyPaint)
+            c.drawText(slice.rangeBillions, MARGIN + 415f, rowTop + 15f, boldBodyPaint)
+            y += 22f
+        }
+
+        drawPageFooter(c, 3)
     }
 
-    private fun drawPage3FeasibilityAndGuardrails(
+    private fun drawPage4FeasibilityAndSubsystems(
         pdf: PdfDocument,
         feasibilityInputs: FeasibilityInputs,
         report: FeasibilityReport,
     ) {
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 3).create()
+        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 4).create()
         val page = pdf.startPage(pageInfo)
-        renderPage3ToCanvas(page.canvas, feasibilityInputs, report)
+        renderPage4ToCanvas(page.canvas, feasibilityInputs, report)
         pdf.finishPage(page)
     }
 
-    internal fun renderPage3ToCanvas(
+    internal fun renderPage4ToCanvas(
         c: Canvas,
         feasibilityInputs: FeasibilityInputs,
         report: FeasibilityReport,
     ) {
-
         val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(12, 31, 51)
-            textSize = 13f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(12, 31, 51)
-            textSize = 11f
+            textSize = 9.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(51, 65, 85)
-            textSize = 10f
+            textSize = 9.2f
         }
-        val accentPaint = Paint().apply { color = Color.rgb(4, 120, 87) }
-        val trackPaint = Paint().apply { color = Color.rgb(226, 232, 240) }
+        val borderPaint = Paint().apply {
+            color = Color.rgb(203, 218, 232)
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
 
-        var y = 46f
-        c.drawText("5. Coastal Site Feasibility Scorecard", MARGIN, y, sectionPaint)
-        y += 18f
-        c.drawText(
-            "Site: ${feasibilityInputs.sitePreset.label}   •   Overall Score: ${report.overallScore}/100",
-            MARGIN,
-            y,
-            boldPaint,
-        )
-        y += 15f
-        c.drawText("Verdict: ${report.overallVerdict}", MARGIN, y, bodyPaint)
-        y += 22f
+        var y = 44f
+        c.drawText("9. Site Feasibility: ${feasibilityInputs.sitePreset.label} (${report.overallScore}/100)", MARGIN, y, sectionPaint)
+        y += 14f
+        c.drawText("Verdict: ${report.overallVerdict} • ΔT ${String.format("%.1f", feasibilityInputs.annualMeanDeltaTC)}°C • ${String.format("%.1f", feasibilityInputs.distanceTo800mDepthKm)} km shelf", MARGIN, y, boldPaint)
+        y += 16f
 
         report.dimensions.forEach { dim ->
-            c.drawText("${dim.title} — ${dim.score}/100 (${dim.status})", MARGIN, y, boldPaint)
-            y += 6f
-            val barW = PAGE_WIDTH - MARGIN * 2f
-            c.drawRect(MARGIN, y, MARGIN + barW, y + 8f, trackPaint)
-            c.drawRect(MARGIN, y, MARGIN + barW * (dim.score / 100f), y + 8f, accentPaint)
-            y += 20f
-            c.drawText(dim.detail, MARGIN, y, bodyPaint)
-            y += 18f
+            c.drawText("• ${dim.title}: ${dim.score}/100 (${dim.status}) — ${dim.detail}", MARGIN, y, bodyPaint)
+            y += 14f
         }
 
         y += 10f
-        c.drawText("6. Recommended Phased Deployment Roadmap", MARGIN, y, sectionPaint)
-        y += 16f
-        report.recommendedBuildOrder.forEach { step ->
-            y = drawWrappedLine(c, "• $step", MARGIN, y, PAGE_WIDTH - MARGIN * 2f, bodyPaint)
-            y += 6f
-        }
-
+        c.drawText("10. Kailua-Kona vs. La Jolla Comparison (Includes Unverified Field Surveys)", MARGIN, y, sectionPaint)
         y += 14f
-        c.drawText("7. Real-World Engineering & Permitting Guardrails", MARGIN, y, sectionPaint)
-        y += 16f
-        report.keyEngineeringRisks.forEach { risk ->
-            y = drawWrappedLine(c, "• $risk", MARGIN, y, PAGE_WIDTH - MARGIN * 2f, bodyPaint)
-            y += 6f
+        MegasystemData.siteComparisonRows.forEachIndexed { idx, row ->
+            val rowTop = y
+            val rowBg = Paint().apply {
+                color = if (idx % 2 == 0) Color.rgb(241, 245, 249) else Color.WHITE
+            }
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 26f, rowBg)
+            c.drawRect(MARGIN, rowTop, PAGE_WIDTH - MARGIN, rowTop + 26f, borderPaint)
+            c.drawText(row.field, MARGIN + 6f, rowTop + 11f, boldPaint)
+            c.drawText("Kona: ${row.konaValue.take(46)} | La Jolla: ${row.laJollaValue.take(46)}", MARGIN + 6f, rowTop + 22f, bodyPaint)
+            y += 26f
         }
 
-        drawPageFooter(c, 3)
+        y += 18f
+        c.drawText("11. All 11 Blueprint Subsystems & Technology Maturity Tags", MARGIN, y, sectionPaint)
+        y += 14f
+        MegasystemData.subsystems.forEachIndexed { idx, spec ->
+            val note = spec.honestyNote?.let { " — ${it.take(56)}" } ?: ""
+            c.drawText("${idx + 1}. ${spec.title} [${spec.maturity.badgeLabel}]$note", MARGIN, y, bodyPaint)
+            y += 14f
+        }
+
+        drawPageFooter(c, 4)
     }
 
     private fun drawKpiBox(
@@ -402,21 +566,21 @@ object PdfDossierGenerator {
 
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentPaint.color
-            textSize = 9f
+            textSize = 8.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(15, 23, 42)
-            textSize = 18f
+            textSize = 16.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(71, 85, 105)
-            textSize = 9f
+            textSize = 8.5f
         }
-        c.drawText(label, left + 12f, top + 18f, labelPaint)
-        c.drawText(value, left + 12f, top + 40f, valuePaint)
-        c.drawText(subtext, left + 12f, top + 56f, subPaint)
+        c.drawText(label, left + 10f, top + 18f, labelPaint)
+        c.drawText(value, left + 10f, top + 39f, valuePaint)
+        c.drawText(subtext, left + 10f, top + 55f, subPaint)
     }
 
     private fun drawWrappedLine(
@@ -434,7 +598,7 @@ object PdfDossierGenerator {
             val test = if (line.isEmpty()) word else "$line $word"
             if (paint.measureText(test) > maxWidth) {
                 c.drawText(line.toString(), x, y, paint)
-                y += 14f
+                y += 13f
                 line = StringBuilder("  $word")
             } else {
                 line = StringBuilder(test)
@@ -442,7 +606,7 @@ object PdfDossierGenerator {
         }
         if (line.isNotEmpty()) {
             c.drawText(line.toString(), x, y, paint)
-            y += 14f
+            y += 13f
         }
         return y
     }
@@ -450,9 +614,14 @@ object PdfDossierGenerator {
     private fun drawPageFooter(c: Canvas, pageNum: Int) {
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(100, 116, 139)
-            textSize = 9f
+            textSize = 8.5f
         }
-        c.drawText("Bennu Ocean Genesis — Coastal Clean Energy, Water & Hydrogen Dossier", MARGIN, PAGE_HEIGHT - 22f, footerPaint)
-        c.drawText("Page $pageNum / 3", PAGE_WIDTH - MARGIN - 48f, PAGE_HEIGHT - 22f, footerPaint)
+        c.drawText(
+            "Bennu Ocean Genesis • ${MegasystemData.MODEL_VERSION} (${MegasystemData.MODEL_DATE}) • Modeled Capacity Brief",
+            MARGIN,
+            PAGE_HEIGHT - 20f,
+            footerPaint,
+        )
+        c.drawText("Page $pageNum / 4", PAGE_WIDTH - MARGIN - 48f, PAGE_HEIGHT - 20f, footerPaint)
     }
 }

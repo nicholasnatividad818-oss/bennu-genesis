@@ -22,6 +22,9 @@ data class PersistedAppPreferences(
     val isDarkTheme: Boolean = true,
     val simulationInputs: SimulationInputs = MegasystemData.presetInputs(SimulationPreset.BALANCED_COASTAL),
     val feasibilityInputs: FeasibilityInputs = MegasystemData.presetSite(CoastalSitePreset.HAWAII_KONA),
+    val isProUnlocked: Boolean = false,
+    val activePlanId: String? = null,
+    val proOrganizationName: String = "",
 )
 
 class BennuPreferencesRepository(private val context: Context) {
@@ -53,6 +56,9 @@ class BennuPreferencesRepository(private val context: Context) {
         val SITE_WIND = floatPreferencesKey("site_wind_ms")
         val SITE_WAVE = floatPreferencesKey("site_wave_kw_m")
         val SITE_WATER_STRESS = floatPreferencesKey("site_water_stress")
+        val PRO_UNLOCKED = booleanPreferencesKey("pro_unlocked")
+        val PRO_PLAN_ID = stringPreferencesKey("pro_plan_id")
+        val PRO_ORG_NAME = stringPreferencesKey("pro_org_name")
     }
 
     val preferencesFlow: Flow<PersistedAppPreferences> = context.bennuDataStore.data.map { prefs ->
@@ -97,11 +103,31 @@ class BennuPreferencesRepository(private val context: Context) {
                 waveFluxKwPerM = prefs[Keys.SITE_WAVE] ?: defaultSite.waveFluxKwPerM,
                 localWaterStressScore = prefs[Keys.SITE_WATER_STRESS] ?: defaultSite.localWaterStressScore,
             ),
+            isProUnlocked = prefs[Keys.PRO_UNLOCKED] ?: false,
+            activePlanId = prefs[Keys.PRO_PLAN_ID],
+            proOrganizationName = prefs[Keys.PRO_ORG_NAME] ?: "",
         )
     }
 
     suspend fun setDarkTheme(isDark: Boolean) {
         context.bennuDataStore.edit { it[Keys.DARK_THEME] = isDark }
+    }
+
+    suspend fun saveProEntitlement(isPro: Boolean, planId: String?) {
+        context.bennuDataStore.edit { prefs ->
+            prefs[Keys.PRO_UNLOCKED] = isPro
+            if (planId != null) {
+                prefs[Keys.PRO_PLAN_ID] = planId
+            } else {
+                prefs.remove(Keys.PRO_PLAN_ID)
+            }
+        }
+    }
+
+    suspend fun saveProOrganizationName(name: String) {
+        context.bennuDataStore.edit { prefs ->
+            prefs[Keys.PRO_ORG_NAME] = name
+        }
     }
 
     suspend fun saveSimulationInputs(inputs: SimulationInputs) {

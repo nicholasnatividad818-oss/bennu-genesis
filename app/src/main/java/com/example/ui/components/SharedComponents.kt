@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -126,7 +128,7 @@ fun MetricCard(
                     text = label,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -416,7 +418,7 @@ fun LabeledSlider(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SubsystemDetailSheet(
     subsystem: SubsystemSpec,
@@ -487,15 +489,36 @@ fun SubsystemDetailSheet(
                 }
             }
 
-            AssistChip(
-                onClick = {},
-                label = {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TechnologyMaturityBadge(maturity = subsystem.maturity)
+                AssistChip(
+                    onClick = {},
+                    label = {
+                        Text(
+                            text = "Phase 1: ${subsystem.phase1Capacity}",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    },
+                )
+            }
+
+            subsystem.honestyNote?.let { note ->
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = SolarAmber.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.4f)),
+                ) {
                     Text(
-                        text = "Phase 1: ${subsystem.phase1Capacity}",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(10.dp),
                     )
-                },
-            )
+                }
+            }
 
             if (liveTelemetrySummary != null) {
                 Surface(
@@ -511,7 +534,7 @@ fun SubsystemDetailSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "LIVE SIMULATOR OUTPUT",
+                            text = "MODELED SCENARIO OUTPUT",
                             style = MaterialTheme.typography.labelSmall,
                             color = accent,
                         )
