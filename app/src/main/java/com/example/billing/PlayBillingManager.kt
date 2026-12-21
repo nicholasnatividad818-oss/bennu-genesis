@@ -107,6 +107,7 @@ class PlayBillingManager(
                 .enableOneTimeProducts()
                 .build(),
         )
+        .enableAutoServiceReconnection()
         .build()
 
     fun startConnection() {
@@ -227,8 +228,9 @@ class PlayBillingManager(
             .setProductList(productList)
             .build()
 
-        billingClient.queryProductDetailsAsync(params) { billingResult, productDetailsList ->
+        billingClient.queryProductDetailsAsync(params) { billingResult, productDetailsResult ->
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                val productDetailsList = productDetailsResult.productDetailsList
                 val updatedMap = _billingState.value.productDetailsById.toMutableMap()
                 productDetailsList.forEach { pd -> updatedMap[pd.productId] = pd }
                 val message = if (updatedMap.isEmpty()) {
