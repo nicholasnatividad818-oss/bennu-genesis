@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -54,6 +55,8 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.ScenarioRepository
+import com.example.firebase.AccountDeletionResult
+import com.example.firebase.deleteAccountAndData
 import com.example.firebase.GoogleSignInButton
 import com.example.firebase.signOutGoogle
 import com.example.model.SavedScenario
@@ -71,6 +74,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 fun VaultScreen(
@@ -242,6 +246,9 @@ private fun AuthenticatedVaultContent(
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var editingScenario by remember { mutableStateOf<SavedScenario?>(null) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var deletingAccount by remember { mutableStateOf(false) }
+    var deleteAccountError by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -436,7 +443,91 @@ private fun AuthenticatedVaultContent(
             }
         }
 
+        // Account deletion (required by Google Play for apps that let people create accounts).
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                OutlinedButton(
+                    onClick = {
+                        deleteAccountError = null
+                        showDeleteAccountDialog = true
+                    },
+                    enabled = !deletingAccount,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vault_delete_account_button"),
+                ) {
+                    if (deletingAccount) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = ErrorRed,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (deletingAccount) "Deleting account…" else "Delete account")
+                }
+                deleteAccountError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ErrorRed,
+                    )
+                }
+            }
+        }
+
         item { Spacer(modifier = Modifier.height(8.dp)) }
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            title = { Text("Delete your account?") },
+            text = {
+                Text(
+                    "This permanently deletes your Bennu Genesis account and every scenario saved in " +
+                        "your Cloud Vault. It can't be undone. You'll be asked to confirm with Google first.\n\n" +
+                        "Deleting your account doesn't cancel a Bennu Pro subscription. To stop future " +
+                        "charges, cancel it in the Google Play Store under Payments & subscriptions.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        deletingAccount = true
+                        scope.launch {
+                            when (val result = deleteAccountAndData(context, credentialManager)) {
+                                AccountDeletionResult.Deleted -> Unit // Auth listener returns to the sign-in gate.
+                                AccountDeletionResult.Cancelled -> Unit
+                                is AccountDeletionResult.Failed -> deleteAccountError = result.message
+                            }
+                            deletingAccount = false
+                        }
+                    },
+                    modifier = Modifier.testTag("vault_confirm_delete_account_button"),
+                ) {
+                    Text("Delete account", color = ErrorRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     if (showSaveDialog) {
