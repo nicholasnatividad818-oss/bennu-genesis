@@ -10,6 +10,13 @@
 | App Check | Play Integrity (release builds), debug provider (debug builds); enforcement **off** |
 | Analytics | Google Analytics for Firebase (`firebase-analytics`), screen views for every screen |
 
+## What the shipped app uses today
+
+- Sign-in: Google only, from the Vault tab (`ui/screens/VaultScreen.kt`, `firebase/GoogleAuthHelper.kt`).
+- Saved scenarios: `data/ScenarioRepository.kt`, in the database named by `firestore_database_id` (`ai-studio-android-bennugen-6ff6...`). This is the database `firebase.json` deploys `firestore.rules` to.
+- `ui/auth/`, `ui/account/`, `data/AuthRepository.kt` and `data/UserRepository.kt` (email/phone sign-in and the `bennu-ocean` database) are not shown anywhere in the app yet. If you wire them in, point `UserRepository` at the same database and match its scenario fields to `firestore.rules`, or saves will be rejected.
+- Account deletion: Vault → Delete account (`firebase/AccountDeletion.kt`). It re-confirms with Google, deletes `users/{uid}/scenarios`, then deletes the Firebase Auth user. Google Play also needs a web page where people can ask for deletion; add its URL in Play Console → App content.
+
 ## Code map
 
 - `app/src/main/java/com/example/data/AuthRepository.kt` — email/password (sign up, sign in, reset), Google via Credential Manager, phone (SMS) verification, sign out.
