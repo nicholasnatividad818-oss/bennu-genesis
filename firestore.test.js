@@ -128,3 +128,20 @@ test("Rejects cross-user reads/writes, ghost fields, @DocumentId id field, and i
     })
   );
 });
+
+test("anyone can send a valid AI report, and nobody can read reports", async () => {
+  const { serverTimestamp } = require("firebase/firestore");
+  const report = { reason: "offensive", answer: "text", appVersion: "4.1", createdAt: serverTimestamp() };
+  const guest = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(addReport(guest, report));
+  await assertSucceeds(addReport(alice, report));
+  await assertFails(addReport(guest, { ...report, reason: "spam" }));
+  await assertFails(addReport(guest, { ...report, answer: "x".repeat(12001) }));
+  await assertFails(addReport(guest, { ...report, extra: true }));
+  await assertFails(alice.collection("aiReports").get());
+});
+
+function addReport(db, data) {
+  return db.collection("aiReports").add(data);
+}

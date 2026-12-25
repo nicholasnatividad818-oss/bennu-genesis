@@ -15,18 +15,19 @@
 - Sign-in: Google only, from the Vault tab (`ui/screens/VaultScreen.kt`, `firebase/GoogleAuthHelper.kt`).
 - Saved scenarios: `data/ScenarioRepository.kt`, in the database named by `firestore_database_id` (`ai-studio-android-bennugen-6ff6...`). This is the database `firebase.json` deploys `firestore.rules` to.
 - `ui/auth/`, `ui/account/`, `data/AuthRepository.kt` and `data/UserRepository.kt` (email/phone sign-in and the `bennu-ocean` database) are not shown anywhere in the app yet. If you wire them in, point `UserRepository` at the same database and match its scenario fields to `firestore.rules`, or saves will be rejected.
-- Account deletion: Vault → Delete account (`firebase/AccountDeletion.kt`). It re-confirms with Google, deletes `users/{uid}/scenarios`, then deletes the Firebase Auth user. Google Play also needs a web page where people can ask for deletion; add its URL in Play Console → App content.
+- Reports about AI answers: `data/AiReportRepository.kt`, saved to `aiReports` in the same database. Read them in the Firebase console.
+- Account deletion: Vault → Delete account (`firebase/AccountDeletion.kt`). It re-confirms with Google, deletes `users/{uid}/scenarios`, then deletes the Firebase Auth user. The web page Google Play asks for is `docs/delete-account.html`. See `PLAY_STORE.md`.
 
 ## Code map
 
 - `app/src/main/java/com/example/data/AuthRepository.kt` — email/password (sign up, sign in, reset), Google via Credential Manager, phone (SMS) verification, sign out.
 - `app/src/main/java/com/example/data/UserRepository.kt` — Firestore access to the `bennu-ocean` database.
-- `app/src/main/java/com/example/ui/auth/` — sign-in screen and its ViewModel. The app shows it until a user is signed in.
-- `app/src/main/java/com/example/ui/account/` — account screen (top-bar person icon): profile, save/load/delete simulator scenarios, sign out.
+- `app/src/main/java/com/example/ui/auth/` — sign-in screen and its ViewModel. Not shown in the app.
+- `app/src/main/java/com/example/ui/account/` — account screen (not shown in the app): profile, save/load/delete simulator scenarios, sign out.
 
 ## Analytics
 
-`MainActivity.kt` logs a `screen_view` for each screen: `sign_in`, the NavHost routes (`blueprint`, `simulator`, `feasibility`, `impact`, `account`) and `subsystem_detail`. Firebase also logs its automatic events (first_open, session_start and others). The screen list is in `analytics/firebase_analytics_screens_plan.md`.
+`MainActivity.kt` logs a `screen_view` each time a navigation route opens. The app removes the advertising ID permissions and doesn't collect the ID.
 
 To watch events live, run `adb shell setprop debug.firebase.analytics.app com.aistudio.bennugenesis.rxkmtv` with a debug build connected, then open Analytics → DebugView:
 https://console.firebase.google.com/u/0/project/bennu-genesis/analytics/app/android:com.aistudio.bennugenesis.rxkmtv/debugview
@@ -42,8 +43,8 @@ To turn it on safely:
 
 ## Data model (enforced by `firestore.rules`)
 
-- `users/{uid}` — private profile (uid, displayName, email, phoneNumber, photoUrl, providers, createdAt, lastSignInAt). Only the owner can read or write it.
-- `users/{uid}/scenarios/{id}` — saved Simulator inputs (uid, name, inputs map, createdAt). Owner can create, read, delete.
+- `users/{uid}/scenarios/{id}` — saved scenarios. Only the owner can read, create, rename or delete them.
+- `aiReports/{id}` — reports about AI answers. The app can create them; nobody can read them from the app.
 
 ## Required: add your signing-key fingerprints
 

@@ -105,5 +105,17 @@ service cloud.firestore {
 
       allow delete: if isOwner(userId) && isValidId(scenarioId);
     }
+
+    // Reports about AI answers. Anyone using the Advisor can send one, signed in or not. Nobody can
+    // read them from the app; the developer reads them in the Firebase console.
+    match /aiReports/{reportId} {
+      allow create: if incoming().keys().hasAll(['reason', 'answer', 'appVersion', 'createdAt']) &&
+                       incoming().keys().hasOnly(['reason', 'answer', 'appVersion', 'createdAt']) &&
+                       incoming().reason in ['offensive', 'inaccurate', 'other'] &&
+                       incoming().answer is string && incoming().answer.size() >= 1 &&
+                       incoming().answer.size() <= 12000 &&
+                       incoming().appVersion is string && incoming().appVersion.size() <= 20 &&
+                       incoming().createdAt == request.time;
+    }
   }
 }

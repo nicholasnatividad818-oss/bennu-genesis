@@ -302,7 +302,8 @@ class MegasystemPhysicsEngineTest {
 
         val billingState = com.example.billing.BillingUiState()
         items.forEach { plan ->
-            assertTrue(billingState.displayPriceFor(plan).isNotBlank())
+            // No price is shown until Google Play returns the real one.
+            assertEquals(null, billingState.displayPriceFor(plan))
         }
     }
 

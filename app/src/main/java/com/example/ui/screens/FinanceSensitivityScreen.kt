@@ -143,7 +143,7 @@ fun FinanceSensitivityScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Lock,
-                                contentDescription = "Locked behind Bennu Pro paywall",
+                                contentDescription = "Requires Bennu Pro",
                                 tint = SolarAmber,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -154,7 +154,7 @@ fun FinanceSensitivityScreen(
                             )
                         }
                         Text(
-                            text = "IRR Tornado Sensitivity charts, 45V H₂ tax credit toggles, 30% ITC modeling, WACC stress testing, and custom offtake tariffs are gated behind Bennu Pro & Enterprise Site Licenses.",
+                            text = "IRR Tornado Sensitivity charts, 45V H₂ tax credit toggles, 30% ITC modeling, WACC stress testing, and custom offtake tariffs are included with Bennu Pro and the Enterprise Site License.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

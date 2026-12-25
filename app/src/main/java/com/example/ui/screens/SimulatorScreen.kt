@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.MarineTelemetryService
 import com.example.model.CoastalBuoyStation
 import com.example.model.LiveBuoyReading
 import com.example.model.OptimizationRecommendation
@@ -143,14 +144,16 @@ fun SimulatorScreen(
         }
 
         // Live Coastal Buoy Feed (Open-Meteo Marine & Weather)
-        item {
-            LiveBuoyTelemetryCard(
-                selectedStation = selectedBuoyStation,
-                buoyState = buoyState,
-                onSelectStation = onSelectBuoyStation,
-                onRefresh = onRefreshBuoy,
-                onApplyToSimulator = onApplyBuoyReading,
-            )
+        if (MarineTelemetryService.isAvailable) {
+            item {
+                LiveBuoyTelemetryCard(
+                    selectedStation = selectedBuoyStation,
+                    buoyState = buoyState,
+                    onSelectStation = onSelectBuoyStation,
+                    onRefresh = onRefreshBuoy,
+                    onApplyToSimulator = onApplyBuoyReading,
+                )
+            }
         }
 
         // Top KPI Grid (2x2) with qualified MW units & no clipped labels

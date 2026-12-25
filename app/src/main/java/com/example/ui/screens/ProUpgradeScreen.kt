@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +40,7 @@ import com.example.billing.BillingPlanCatalogItem
 import com.example.billing.BillingUiState
 import com.example.billing.PlayBillingManager
 import com.example.ui.components.ProBadgePill
+import com.example.ui.components.SUBSCRIPTION_TERMS
 import com.example.ui.theme.CyanPrimary
 import com.example.ui.theme.EmeraldHydrogen
 import com.example.ui.theme.SolarAmber
@@ -69,7 +69,7 @@ fun ProUpgradeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "GOOGLE PLAY BILLING • AD-FREE MONETIZATION",
+                    text = "PLANS",
                     style = MaterialTheme.typography.labelSmall,
                     color = SolarAmber,
                 )
@@ -78,7 +78,7 @@ fun ProUpgradeScreen(
                     style = MaterialTheme.typography.headlineMedium,
                 )
                 Text(
-                    text = "Monetize with Play Store subscriptions and enterprise licenses while keeping the app 100% ad-free and Google Play Creator Program compliant.",
+                    text = "The dashboard, simulator and site check are free, with no ads. Bennu Pro adds exports and finance tools.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -112,12 +112,12 @@ fun ProUpgradeScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (effectiveUnlocked) "ACTIVE LICENSE: ${effectivePlan ?: "BENNU PRO"}" else "CURRENT TIER: FREE EVALUATION",
+                                text = if (effectiveUnlocked) "BENNU PRO ACTIVE" else "FREE PLAN",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = statusAccent,
                             )
                             Text(
-                                text = if (effectiveUnlocked) "Commercial PDF Dossier & Enterprise Exports Active" else "Core Telemetry Free • Upgrade for White-Label Commercial Packs",
+                                text = if (effectiveUnlocked) "PDF, CSV & JSON exports and finance tools unlocked" else "Upgrade for exports and finance tools",
                                 style = MaterialTheme.typography.titleSmall,
                             )
                         }
@@ -151,7 +151,7 @@ fun ProUpgradeScreen(
         items(PlayBillingManager.catalogItems, key = { it.productId }) { plan ->
             PlanTierCard(
                 plan = plan,
-                priceLabel = billingState.displayPriceFor(plan),
+                priceLabel = billingState.displayPriceFor(plan) ?: "Unavailable",
                 isOwned = effectivePlan == plan.productId,
                 isLiveInStore = billingState.hasLiveStoreProduct(plan.productId),
                 isBusy = billingState.isProcessingPurchase,
@@ -159,7 +159,15 @@ fun ProUpgradeScreen(
             )
         }
 
-        // Sponsor Branding for White-Label PDF Dossier (Paywall Protected)
+        item {
+            Text(
+                text = SUBSCRIPTION_TERMS,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // Organization name for the PDF dossier (Pro)
         item {
             Surface(
                 modifier = Modifier
@@ -193,7 +201,7 @@ fun ProUpgradeScreen(
                                 modifier = Modifier.size(20.dp),
                             )
                             Text(
-                                text = "White-Label PDF Sponsor Header",
+                                text = "Your Organization on the PDF",
                                 style = MaterialTheme.typography.titleMedium,
                             )
                         }
@@ -201,9 +209,9 @@ fun ProUpgradeScreen(
                     }
                     Text(
                         text = if (effectiveUnlocked) {
-                            "Pro License active — customize your Sponsor/EPC header for 4-page commercial PDF investor dossiers."
+                            "This name appears on the cover of your 4-page PDF dossier."
                         } else {
-                            "Locked behind Bennu Pro paywall. Subscribe or unlock Enterprise Site License above to customize Sponsor branding and export 4-page commercial PDF dossiers."
+                            "With Bennu Pro, you can add your organization's name and export the 4-page PDF dossier."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -239,61 +247,20 @@ fun ProUpgradeScreen(
             }
         }
 
-        // Play Store Monetization Playbook & Revenue Streams
         item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            OutlinedButton(
+                onClick = onRequestConsulting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pro_consulting_button"),
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "REVENUE ARCHITECTURE & PLAY CONSOLE SETUP",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldHydrogen,
-                    )
-                    Text(
-                        text = "3 Compliant Ways This App Generates Revenue",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    RevenuePointRow(
-                        title = "1. Recurring SaaS Subscriptions (bennu_pro_monthly / annual)",
-                        detail = "Monthly & annual Google Play Billing plans for coastal engineers, grant writers, and clean-tech investors.",
-                    )
-                    RevenuePointRow(
-                        title = "2. Enterprise One-Time Site License (bennu_enterprise_lifetime)",
-                        detail = "High-ticket commercial unlock for EPCs, municipal water boards, and port authorities building ARPA-E or DOE data rooms.",
-                    )
-                    RevenuePointRow(
-                        title = "3. B2B Consulting & Custom Site Funnel",
-                        detail = "Use the free Simulator & Feasibility Scorecard as a lead magnet; monetize bespoke bathymetric surveys, OTEC plant sizing, and investor dossiers.",
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Button(
-                        onClick = onRequestConsulting,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pro_consulting_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.BusinessCenter,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Send B2B Site Consulting Brief")
-                    }
-                    Text(
-                        text = "Play Console Checklist: Create subscription IDs 'bennu_pro_monthly' and 'bennu_pro_annual' (with base plans) plus in-app product 'bennu_enterprise_lifetime' under Monetize > Products in Google Play Console.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.BusinessCenter,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Ask About Site Consulting")
             }
         }
     }
@@ -372,7 +339,7 @@ private fun PlanTierCard(
 
             Button(
                 onClick = onPurchase,
-                enabled = !isOwned && !isBusy,
+                enabled = isLiveInStore && !isOwned && !isBusy,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("pro_buy_${plan.productId}"),
@@ -382,30 +349,10 @@ private fun PlanTierCard(
                         isOwned -> "Active Plan"
                         isLiveInStore && plan.isSubscription -> "Subscribe via Google Play"
                         isLiveInStore -> "Purchase via Google Play"
-                        plan.isSubscription -> "Subscribe (SKU: ${plan.productId})"
-                        else -> "Unlock License (SKU: ${plan.productId})"
+                        else -> "Not available right now"
                     },
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun RevenuePointRow(
-    title: String,
-    detail: String,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = detail,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

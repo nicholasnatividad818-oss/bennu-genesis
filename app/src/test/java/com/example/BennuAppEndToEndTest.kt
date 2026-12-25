@@ -26,7 +26,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+// Tall enough that LazyColumn composes every card, so the test can find them by tag.
+@Config(sdk = [36], qualifiers = "w411dp-h9000dp")
 class BennuAppEndToEndTest {
 
     @get:Rule

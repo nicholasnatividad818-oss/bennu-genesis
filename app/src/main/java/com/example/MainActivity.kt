@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -111,6 +112,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.billing.BillingUiState
 import com.example.billing.PlayBillingManager
 import com.example.data.BennuPreferencesRepository
+import com.example.data.MarineTelemetryService
 import com.example.export.PdfDossierGenerator
 import com.example.export.TelemetryExporter
 import com.example.firebase.attemptAutoSignIn
@@ -152,6 +154,7 @@ import com.example.ui.theme.EmeraldHydrogen
 import com.example.ui.theme.OtecCoral
 import com.example.ui.theme.SolarAmber
 import com.google.firebase.FirebaseApp
+import com.google.firebase.analytics.FirebaseAnalytics
 import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -280,6 +283,16 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun FirebaseAnalytics.logScreenView(screenName: String) {
+    logEvent(
+        FirebaseAnalytics.Event.SCREEN_VIEW,
+        Bundle().apply {
+            putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName)
+            putString(FirebaseAnalytics.Param.SCREEN_CLASS, "MainActivity")
+        },
+    )
+}
+
 private fun shareTextBrief(context: Context, text: String) {
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -319,30 +332,48 @@ fun BennuGenesisApp(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val context = LocalContext.current
+    val analytics = remember(context) {
+        if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseAnalytics.getInstance(context) else null
+    }
+
+    DisposableEffect(navController, analytics) {
+        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+            analytics?.logScreenView(destination.route ?: "unknown")
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
     var showAboutDialog by remember { mutableStateOf(false) }
     var paywallFeatureName by remember { mutableStateOf<String?>(null) }
     val effectivePro = uiState.isProUnlocked || billingState.isProUnlocked
 
     val gatedExportPdf: () -> Unit = {
-        if (effectivePro) onExportPdfDossier() else paywallFeatureName = "White-Label 4-Page PDF Investor Dossier"
+        if (effectivePro) onExportPdfDossier() else paywallFeatureName = "4-page PDF dossier export"
     }
     val gatedExportCsv: () -> Unit = {
-        if (effectivePro) onExportCsv() else paywallFeatureName = "8,760-Hr SCADA Telemetry CSV Export"
+        if (effectivePro) onExportCsv() else paywallFeatureName = "CSV data export"
     }
     val gatedExportJson: () -> Unit = {
-        if (effectivePro) onExportJson() else paywallFeatureName = "SCADA Telemetry JSON Export"
+        if (effectivePro) onExportJson() else paywallFeatureName = "JSON data export"
     }
     val gatedAutoOptimize: () -> Unit = {
-        if (effectivePro) viewModel.runAutoOptimizeSizing() else paywallFeatureName = "Auto-Optimize LCOE & Sizing Solver"
+        if (effectivePro) viewModel.runAutoOptimizeSizing() else paywallFeatureName = "Auto-Optimize sizing"
     }
 
     val navigateTo: (String) -> Unit = { route ->
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+        val home = navController.graph.findStartDestination()
+        if (route == home.route) {
+            // restoreState would reopen the page that was on top of Dashboard, so just go back to it.
+            navController.popBackStack(home.id, inclusive = false, saveState = true)
+        } else {
+            navController.navigate(route) {
+                popUpTo(home.id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
             }
-            launchSingleTop = true
-            restoreState = true
         }
     }
 
@@ -356,8 +387,8 @@ fun BennuGenesisApp(
                 CenterAlignedTopAppBar(
                     title = {
                         Text(
-                            text = "BENNU OCEAN GENESIS",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = "BENNU GENESIS",
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -788,6 +819,7 @@ fun MainDashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(
+                                    modifier = Modifier.weight(1f, fill = false),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -804,14 +836,14 @@ fun MainDashboardScreen(
                                             val r = uiState.buoyState.reading
                                             val isStale = (System.currentTimeMillis() - r.fetchedAtEpochMs) > 30 * 60_000L
                                             if (isStale) {
-                                                "STALE BUOY (>30m) • ${r.stationId.uppercase()} (${r.observedAtIso})"
+                                                "STALE FEED (>30m) • ${r.stationId.uppercase()} (${r.observedAtIso})"
                                             } else {
-                                                "LIVE BUOY • ${r.stationId.uppercase()} (${r.observedAtIso})"
+                                                "LIVE FEED • ${r.stationId.uppercase()} (${r.observedAtIso})"
                                             }
                                         }
                                         uiState.buoyState is BuoyUiState.Error ->
                                             "OFFLINE FALLBACK • SCENARIO DEFAULTS"
-                                        else -> "MODELED SCENARIO DEFAULTS (NOT LIVE)"
+                                        else -> "MODELED DATA"
                                     }
                                     val headerStatusColor = when {
                                         uiState.scrubberHour != null -> SolarAmber
@@ -834,7 +866,7 @@ fun MainDashboardScreen(
                                     FilterChip(
                                         selected = isSi,
                                         onClick = onToggleUnitSystem,
-                                        label = { Text(if (isSi) "SI Metric" else "US Coastal") },
+                                        label = { Text(if (isSi) "SI Metric" else "US Coastal", maxLines = 1, softWrap = false) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                         ),
@@ -872,50 +904,52 @@ fun MainDashboardScreen(
                                 EnvBadge("OTEC ΔT ${String.format("%.1f", outputs.otecDeltaTC)}°C")
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                FilledTonalButton(
-                                    onClick = onRefreshBuoy,
-                                    enabled = uiState.buoyState !is BuoyUiState.Loading,
-                                    modifier = Modifier.testTag("dashboard_buoy_sync_button"),
+                            if (MarineTelemetryService.isAvailable) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (uiState.buoyState is BuoyUiState.Loading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Filled.Refresh,
-                                            contentDescription = "Fetch live marine buoy conditions",
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Sync ${uiState.selectedBuoyStation.name.substringBefore(",")}")
-                                }
-                                when (val buoy = uiState.buoyState) {
-                                    is BuoyUiState.Success -> {
-                                        Button(
-                                            onClick = { onApplyBuoyReading(buoy.reading) },
-                                            modifier = Modifier.testTag("dashboard_apply_buoy_button"),
-                                        ) {
-                                            Text("Apply Live Buoy")
+                                    FilledTonalButton(
+                                        onClick = onRefreshBuoy,
+                                        enabled = uiState.buoyState !is BuoyUiState.Loading,
+                                        modifier = Modifier.testTag("dashboard_buoy_sync_button"),
+                                    ) {
+                                        if (uiState.buoyState is BuoyUiState.Loading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Filled.Refresh,
+                                                contentDescription = "Fetch live marine buoy conditions",
+                                                modifier = Modifier.size(16.dp),
+                                            )
                                         }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Sync ${uiState.selectedBuoyStation.name.substringBefore(",")}")
                                     }
-                                    is BuoyUiState.Error -> {
-                                        Text(
-                                            text = buoy.message,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                    when (val buoy = uiState.buoyState) {
+                                        is BuoyUiState.Success -> {
+                                            Button(
+                                                onClick = { onApplyBuoyReading(buoy.reading) },
+                                                modifier = Modifier.testTag("dashboard_apply_buoy_button"),
+                                            ) {
+                                                Text("Apply Live Data")
+                                            }
+                                        }
+                                        is BuoyUiState.Error -> {
+                                            Text(
+                                                text = buoy.message,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        else -> Unit
                                     }
-                                    else -> Unit
                                 }
                             }
                         }

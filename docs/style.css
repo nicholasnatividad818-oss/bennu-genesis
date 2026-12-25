@@ -1,0 +1,5 @@
+:root{color-scheme:light dark;--bg:#f2f7fb;--fg:#0c1a2a;--mute:#48627a;--link:#0369a1}
+@media(prefers-color-scheme:dark){:root{--bg:#060e18;--fg:#f0f7ff;--mute:#9fb7ce;--link:#38bdf8}}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 system-ui,sans-serif}
+main{max-width:42rem;margin:0 auto;padding:2rem 1.25rem 4rem}
+h1{line-height:1.2}h2{margin-top:2rem;font-size:1.25rem}a{color:var(--link)}.mute{color:var(--mute)}

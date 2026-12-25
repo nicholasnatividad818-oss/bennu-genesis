@@ -356,7 +356,7 @@ fun DashboardWorkbenchHub(
             eyebrow = if (isProUnlocked) {
                 "BANKABILITY [PRO] • ${String.format("%.1f", financialReport.projectIrrPct)}% IRR • ${if (financialReport.npvBillions >= 0f) "+" else ""}$${String.format("%.2f", financialReport.npvBillions)}B NPV"
             } else {
-                "PRO PAYWALL • IRR ${String.format("%.1f", financialReport.projectIrrPct)}% PREVIEW"
+                "BENNU PRO • IRR ${String.format("%.1f", financialReport.projectIrrPct)}% PREVIEW"
             },
             title = "Project Finance & Tornado Studio",
             subtitle = if (isProUnlocked) {
@@ -370,9 +370,9 @@ fun DashboardWorkbenchHub(
             onClick = onOpenFinanceTornado,
         )
         WorkbenchNavCard(
-            eyebrow = if (isProUnlocked) "BENNU PRO LICENSED • PLAY BILLING" else "MONETIZATION & LICENSING • PLAY BILLING",
+            eyebrow = if (isProUnlocked) "BENNU PRO ACTIVE" else "BENNU PRO",
             title = if (isProUnlocked) "Bennu Pro Active & Sponsor Branding" else "Unlock Bennu Pro & Enterprise Licensing",
-            subtitle = "Manage Google Play subscriptions, one-time commercial licenses & sponsor-branded PDFs",
+            subtitle = "Plans, purchases & organization-branded PDFs",
             accent = if (isProUnlocked) EmeraldHydrogen else SolarAmber,
             icon = Icons.Filled.WorkspacePremium,
             testTag = "dashboard_open_pro_upgrade",

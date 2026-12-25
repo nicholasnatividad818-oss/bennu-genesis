@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AiReportRepository
 import com.example.domain.MegasystemData
 import com.example.model.FeasibilityInputs
 import com.example.model.FeasibilityReport
@@ -53,6 +56,7 @@ import com.example.model.SimulationInputs
 import com.example.model.SimulationOutputs
 import com.example.ui.AdvisorUiState
 import com.example.ui.AdvisorViewModel
+import com.example.ui.components.ReportAnswerDialog
 import com.example.ui.theme.CyanPrimary
 import com.example.ui.theme.EmeraldHydrogen
 import com.example.ui.theme.ErrorRed
@@ -80,6 +84,15 @@ fun AdvisorScreen(
     val uiState by advisorViewModel.uiState.collectAsStateWithLifecycle()
     val messages by advisorViewModel.messages.collectAsStateWithLifecycle()
     var questionInput by remember { mutableStateOf("") }
+    var reportedAnswer by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+
+    reportedAnswer?.let { answer ->
+        ReportAnswerDialog(
+            onSubmit = { reason -> AiReportRepository(context.applicationContext).submit(answer, reason) },
+            onDismiss = { reportedAnswer = null },
+        )
+    }
 
     val sendQuestion: (String) -> Unit = { q ->
         advisorViewModel.askEngineeringAdvisor(
@@ -140,7 +153,7 @@ fun AdvisorScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Grounded in live telemetry: $activeSiteName (${feasibilityReport.overallScore}/100) • ${String.format("%.1f", outputs.seasonalStress.annualReliabilityPct)}% 12-mo uptime",
+                        text = "Uses your current model: $activeSiteName (${feasibilityReport.overallScore}/100) • ${String.format("%.1f", outputs.seasonalStress.annualReliabilityPct)}% 12-mo uptime",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -212,6 +225,15 @@ fun AdvisorScreen(
             }
         }
 
+        item {
+            Text(
+                text = "Answers come from Google Gemini and can be wrong. Check them before you rely on them, and " +
+                    "don't enter personal or confidential information.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         // Prompt input box
         item {
             Row(
@@ -276,6 +298,14 @@ fun AdvisorScreen(
                         text = msg.text,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    if (!msg.isUser) {
+                        TextButton(
+                            onClick = { reportedAnswer = msg.text },
+                            modifier = Modifier.testTag("advisor_report_button"),
+                        ) {
+                            Text("Report this answer")
+                        }
+                    }
                 }
             }
         }

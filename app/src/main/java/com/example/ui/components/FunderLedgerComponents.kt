@@ -473,7 +473,7 @@ fun AboutModelDialog(
                     border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.4f)),
                 ) {
                     Text(
-                        text = "MODELED vs. MEASURED: All capacities, LCOE/LCOW/LCOH, and mass flows are physics-based Phase-1 capacity estimates. Only timestamped Open-Meteo buoy feeds reflect live external observations.",
+                        text = "MODELED vs. MEASURED: All capacities, LCOE/LCOW/LCOH, and mass flows are physics-based Phase-1 capacity estimates. Not engineering, financial or investment advice.",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(10.dp),
                     )
@@ -498,6 +498,7 @@ fun AboutModelDialog(
                 )
             }
         },
+        dismissButton = { PrivacyPolicyLink() },
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Close")

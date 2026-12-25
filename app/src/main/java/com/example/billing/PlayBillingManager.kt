@@ -33,8 +33,6 @@ data class BillingPlanCatalogItem(
     val productId: String,
     val title: String,
     val subtitle: String,
-    val fallbackPriceLabel: String,
-    val liveFormattedPrice: String? = null,
     val isSubscription: Boolean,
     val badge: String? = null,
     val features: List<String>,
@@ -45,26 +43,49 @@ data class BillingUiState(
     val isPlayConnected: Boolean = false,
     val isProUnlocked: Boolean = false,
     val activePlanId: String? = null,
-    val statusMessage: String = "Connecting to Google Play Billing...",
+    val statusMessage: String = "Connecting to Google Play…",
     val productDetailsById: Map<String, ProductDetails> = emptyMap(),
     val isProcessingPurchase: Boolean = false,
 ) {
-    fun displayPriceFor(item: BillingPlanCatalogItem): String {
-        val details = productDetailsById[item.productId] ?: return item.fallbackPriceLabel
-        return if (item.isSubscription) {
-            details.subscriptionOfferDetails
-                ?.firstOrNull()
-                ?.pricingPhases
-                ?.pricingPhaseList
-                ?.firstOrNull()
-                ?.formattedPrice
-                ?: item.fallbackPriceLabel
-        } else {
-            details.oneTimePurchaseOfferDetails?.formattedPrice ?: item.fallbackPriceLabel
+    /** The price Google Play will charge, or null until Play has returned it. */
+    fun displayPriceFor(item: BillingPlanCatalogItem): String? {
+        val details = productDetailsById[item.productId] ?: return null
+        if (!item.isSubscription) {
+            return details.oneTimePurchaseOfferDetails?.formattedPrice?.let { "$it once" }
         }
+        // The last phase is the renewal price; earlier phases are trials or introductory offers.
+        val renewal = details.subscriptionOfferDetails
+            ?.firstOrNull()
+            ?.pricingPhases
+            ?.pricingPhaseList
+            ?.lastOrNull()
+            ?: return null
+        val period = when (renewal.billingPeriod) {
+            "P1M" -> " / month"
+            "P1Y", "P12M" -> " / year"
+            else -> ""
+        }
+        return renewal.formattedPrice + period
     }
 
     fun hasLiveStoreProduct(productId: String): Boolean = productDetailsById.containsKey(productId)
+}
+
+/** The parts of a Play purchase that decide whether Pro is unlocked. */
+internal data class PurchaseRecord(val productIds: List<String>, val isPurchased: Boolean)
+
+/** Everything owned, or null when either query failed and ownership is therefore unknown. */
+internal fun <T> combinePurchaseQueries(subscriptions: List<T>?, inApp: List<T>?): List<T>? =
+    if (subscriptions == null || inApp == null) null else subscriptions + inApp
+
+/** The plan that unlocks Pro, or null. The lifetime license wins over a subscription. */
+internal fun activePlanOf(purchases: List<PurchaseRecord>): String? {
+    val owned = purchases.filter { it.isPurchased }.flatMap { it.productIds }
+    return listOf(
+        BennuBillingProducts.ENTERPRISE_LIFETIME,
+        BennuBillingProducts.PRO_ANNUAL,
+        BennuBillingProducts.PRO_MONTHLY,
+    ).firstOrNull { it in owned }
 }
 
 class PlayBillingManager(
@@ -77,9 +98,7 @@ class PlayBillingManager(
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
         when (billingResult.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
-                if (purchases != null) {
-                    handlePurchases(purchases)
-                }
+                handleNewPurchases(purchases.orEmpty())
             }
             BillingClient.BillingResponseCode.USER_CANCELED -> {
                 _billingState.update {
@@ -93,7 +112,7 @@ class PlayBillingManager(
                 _billingState.update {
                     it.copy(
                         isProcessingPurchase = false,
-                        statusMessage = "Play Billing returned ${billingResult.debugMessage.ifBlank { "code ${billingResult.responseCode}" }}.",
+                        statusMessage = "Google Play couldn't complete the purchase. Please try again.",
                     )
                 }
             }
@@ -122,7 +141,7 @@ class PlayBillingManager(
                         _billingState.update {
                             it.copy(
                                 isPlayConnected = true,
-                                statusMessage = "Connected to Google Play Billing.",
+                                statusMessage = "Connected to Google Play.",
                             )
                         }
                         queryCatalogAndPurchases()
@@ -130,7 +149,7 @@ class PlayBillingManager(
                         _billingState.update {
                             it.copy(
                                 isPlayConnected = false,
-                                statusMessage = "Play Store billing unavailable on this device/build (${billingResult.debugMessage.ifBlank { "code ${billingResult.responseCode}" }}).",
+                                statusMessage = "Google Play purchases aren't available on this device right now.",
                             )
                         }
                     }
@@ -140,7 +159,7 @@ class PlayBillingManager(
                     _billingState.update {
                         it.copy(
                             isPlayConnected = false,
-                            statusMessage = "Disconnected from Google Play Billing. Tap Restore Purchases to reconnect.",
+                            statusMessage = "Disconnected from Google Play. Tap Restore Purchases to reconnect.",
                         )
                     }
                 }
@@ -161,7 +180,7 @@ class PlayBillingManager(
         if (!billingClient.isReady) {
             startConnection()
             _billingState.update {
-                it.copy(statusMessage = "Connecting to Google Play Billing. Please try again in a moment.")
+                it.copy(statusMessage = "Connecting to Google Play. Please try again in a moment.")
             }
             return
         }
@@ -169,7 +188,7 @@ class PlayBillingManager(
         if (details == null) {
             _billingState.update {
                 it.copy(
-                    statusMessage = "SKU '$productId' is not live in Play Console yet. Create it under Monetize > Products / Subscriptions to enable checkout.",
+                    statusMessage = "This plan isn't available right now. Please try again later.",
                 )
             }
             return
@@ -182,7 +201,7 @@ class PlayBillingManager(
             val offerToken = details.subscriptionOfferDetails?.firstOrNull()?.offerToken
             if (offerToken.isNullOrBlank()) {
                 _billingState.update {
-                    it.copy(statusMessage = "No active base plan / offer token found for $productId in Play Console.")
+                    it.copy(statusMessage = "This plan isn't available right now. Please try again later.")
                 }
                 return
             }
@@ -199,7 +218,7 @@ class PlayBillingManager(
             _billingState.update {
                 it.copy(
                     isProcessingPurchase = false,
-                    statusMessage = "Could not open Play checkout: ${result.debugMessage}",
+                    statusMessage = "Couldn't open Google Play checkout. Please try again.",
                 )
             }
         }
@@ -234,9 +253,9 @@ class PlayBillingManager(
                 val updatedMap = _billingState.value.productDetailsById.toMutableMap()
                 productDetailsList.forEach { pd -> updatedMap[pd.productId] = pd }
                 val message = if (updatedMap.isEmpty()) {
-                    "Play Billing connected. Add SKUs (bennu_pro_monthly, bennu_pro_annual, bennu_enterprise_lifetime) in Play Console to activate checkout."
+                    "Plans aren't available right now. Please try again later."
                 } else {
-                    "Play Billing ready (${updatedMap.size} live products loaded)."
+                    "Connected to Google Play."
                 }
                 _billingState.update {
                     it.copy(
@@ -249,60 +268,80 @@ class PlayBillingManager(
     }
 
     private fun queryActivePurchases() {
-        val allActive = mutableListOf<Purchase>()
-        val subsParams = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.SUBS)
-            .build()
-        val inAppParams = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.INAPP)
-            .build()
-
-        billingClient.queryPurchasesAsync(subsParams) { subsResult, subsList ->
-            if (subsResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                allActive.addAll(subsList)
-            }
-            billingClient.queryPurchasesAsync(inAppParams) { inAppResult, inAppList ->
-                if (inAppResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                    allActive.addAll(inAppList)
+        queryPurchases(BillingClient.ProductType.SUBS) { subs ->
+            queryPurchases(BillingClient.ProductType.INAPP) { inApp ->
+                val owned = combinePurchaseQueries(subs, inApp)
+                if (owned == null) {
+                    // Play couldn't answer (offline, service error). That isn't proof that nothing
+                    // was bought, so the saved entitlement stays as it is until a check succeeds.
+                    _billingState.update {
+                        it.copy(
+                            isProcessingPurchase = false,
+                            statusMessage = "Couldn't check your purchases with Google Play. Tap Restore to try again.",
+                        )
+                    }
+                } else {
+                    acknowledge(owned)
+                    applyEntitlement(activePlanOf(owned.toRecords()))
                 }
-                handlePurchases(allActive)
             }
         }
     }
 
-    private fun handlePurchases(purchases: List<Purchase>) {
-        val owned = purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
-        owned.forEach { purchase ->
-            if (!purchase.isAcknowledged) {
-                val ackParams = AcknowledgePurchaseParams.newBuilder()
+    /** Calls [onResult] with the purchases, or null if Google Play returned an error. */
+    private fun queryPurchases(productType: String, onResult: (List<Purchase>?) -> Unit) {
+        val params = QueryPurchasesParams.newBuilder().setProductType(productType).build()
+        billingClient.queryPurchasesAsync(params) { result, purchases ->
+            onResult(purchases.takeIf { result.responseCode == BillingClient.BillingResponseCode.OK })
+        }
+    }
+
+    /**
+     * Purchases reported right after checkout. Play lists only what just changed, so this can turn
+     * Pro on but never off.
+     */
+    private fun handleNewPurchases(purchases: List<Purchase>) {
+        acknowledge(purchases)
+        val plan = activePlanOf(purchases.toRecords())
+        when {
+            plan != null -> applyEntitlement(plan)
+            purchases.any { it.purchaseState == Purchase.PurchaseState.PENDING } -> _billingState.update {
+                it.copy(
+                    isProcessingPurchase = false,
+                    statusMessage = "Payment pending. Bennu Pro unlocks when Google Play confirms it.",
+                )
+            }
+            else -> _billingState.update { it.copy(isProcessingPurchase = false) }
+        }
+    }
+
+    private fun acknowledge(purchases: List<Purchase>) {
+        purchases
+            .filter { it.purchaseState == Purchase.PurchaseState.PURCHASED && !it.isAcknowledged }
+            .forEach { purchase ->
+                val params = AcknowledgePurchaseParams.newBuilder()
                     .setPurchaseToken(purchase.purchaseToken)
                     .build()
-                billingClient.acknowledgePurchase(ackParams) { }
+                // If this fails, the next purchase check finds it unacknowledged and retries.
+                billingClient.acknowledgePurchase(params) { }
             }
-        }
+    }
 
-        val activeProductId = owned
-            .flatMap { it.products }
-            .firstOrNull { id ->
-                id == BennuBillingProducts.ENTERPRISE_LIFETIME ||
-                    id == BennuBillingProducts.PRO_ANNUAL ||
-                    id == BennuBillingProducts.PRO_MONTHLY
-            }
-
-        val isUnlocked = activeProductId != null
+    private fun applyEntitlement(activePlanId: String?) {
+        val isUnlocked = activePlanId != null
         _billingState.update { current ->
             current.copy(
                 isProUnlocked = isUnlocked,
-                activePlanId = activeProductId,
+                activePlanId = activePlanId,
                 isProcessingPurchase = false,
-                statusMessage = if (isUnlocked) {
-                    "Active Bennu Pro license verified ($activeProductId)."
-                } else {
-                    current.statusMessage
-                },
+                statusMessage = if (isUnlocked) "Bennu Pro is active." else "No active Bennu Pro purchase found.",
             )
         }
-        onEntitlementChanged(isUnlocked, activeProductId)
+        onEntitlementChanged(isUnlocked, activePlanId)
+    }
+
+    private fun List<Purchase>.toRecords() = map {
+        PurchaseRecord(it.products, it.purchaseState == Purchase.PurchaseState.PURCHASED)
     }
 
     companion object {
@@ -311,38 +350,33 @@ class PlayBillingManager(
                 productId = BennuBillingProducts.PRO_MONTHLY,
                 title = "Bennu Pro Monthly",
                 subtitle = "Project Engineers & Coastal Analysts",
-                fallbackPriceLabel = "$29.00 / mo",
                 isSubscription = true,
                 features = listOf(
-                    "Custom sponsor / organization header on 4-page PDF dossiers",
-                    "Unlimited CSV & JSON 8,760-hr SCADA telemetry exports",
-                    "Priority access to AI Engineering & Permitting Advisor templates",
+                    "4-page PDF dossier with your organization's name",
+                    "CSV & JSON exports of the 24-hour and 12-month model results",
+                    "Finance & Tornado Studio and Auto-Optimize sizing",
                 ),
             ),
             BillingPlanCatalogItem(
                 productId = BennuBillingProducts.PRO_ANNUAL,
                 title = "Bennu Pro Annual",
-                subtitle = "Save ~28% vs. monthly • Best for Project Sponsors",
-                fallbackPriceLabel = "$249.00 / yr",
+                subtitle = "Billed once a year • Project Sponsors",
                 isSubscription = true,
                 badge = "BEST VALUE",
                 features = listOf(
                     "Everything in Bennu Pro Monthly",
-                    "Licensed commercial use for grant & investor data rooms",
-                    "Multi-site Kona vs. La Jolla due diligence exports",
+                    "Use your exports in grant and investor documents",
                 ),
             ),
             BillingPlanCatalogItem(
                 productId = BennuBillingProducts.ENTERPRISE_LIFETIME,
                 title = "Enterprise Site License",
                 subtitle = "One-time purchase • EPCs, Utilities & Port Authorities",
-                fallbackPriceLabel = "$499.00 one-time",
                 isSubscription = false,
                 badge = "ONE-TIME",
                 features = listOf(
-                    "Perpetual commercial license for white-label PDF dossiers",
-                    "Priority onboarding for bespoke site bathymetry & offtake modeling",
-                    "Includes full engineering & finance tornado sensitivity packs",
+                    "Everything in Bennu Pro, with no renewal",
+                    "Use your exports in grant and investor documents",
                 ),
             ),
         )

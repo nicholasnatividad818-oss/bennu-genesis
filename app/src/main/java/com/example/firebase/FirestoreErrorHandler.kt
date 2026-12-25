@@ -28,14 +28,12 @@ fun handleFirestoreError(
     val payload = JSONObject().apply {
         put("error", error.message ?: error.toString())
         put("operationType", operationType.value)
-        put("path", path ?: "")
+        put("path", path?.replace(Regex("users/[^/]+"), "users/{uid}") ?: "")
         put(
             "authInfo",
             JSONObject().apply {
-                put("userId", user?.uid ?: "")
-                put("email", user?.email ?: "")
-                put("emailVerified", user?.isEmailVerified ?: false)
-                put("providerCount", user?.providerData?.size ?: 0)
+                // No user ID or email here: this goes to the device log.
+                put("signedIn", user != null)
             },
         )
     }

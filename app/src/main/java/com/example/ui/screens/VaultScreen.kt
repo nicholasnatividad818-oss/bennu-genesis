@@ -64,6 +64,7 @@ import com.example.model.SimulationInputs
 import com.example.model.SimulationOutputs
 import com.example.ui.ScenarioVaultViewModel
 import com.example.ui.VaultListUiState
+import com.example.ui.components.PrivacyPolicyLink
 import com.example.ui.theme.CyanPrimary
 import com.example.ui.theme.EmeraldHydrogen
 import com.example.ui.theme.ErrorRed
@@ -199,7 +200,7 @@ private fun VaultAuthGateScreen(
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Text(
-                        text = "Every scenario is encrypted in your personal Firestore vault with side-by-side CapEx, LCOE, LCOW, LCOH, and 12-month uptime comparisons.",
+                        text = "Only you can open the scenarios you save here. Includes side-by-side CapEx, LCOE, LCOW, LCOH, and 12-month uptime comparisons.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -208,6 +209,7 @@ private fun VaultAuthGateScreen(
                         onAuthError = onAuthError,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    PrivacyPolicyLink()
                     if (!authError.isNullOrBlank()) {
                         Text(
                             text = authError,

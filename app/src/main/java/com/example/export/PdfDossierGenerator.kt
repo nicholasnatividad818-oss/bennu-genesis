@@ -194,7 +194,7 @@ object PdfDossierGenerator {
                 "Data Source: LIVE ${r.dataProvider} • Station ${r.stationId.uppercase()} • Observed ${r.observedAtIso} (${r.refreshCadenceLabel})"
             }
             is BuoyUiState.Error -> "Data Source: OFFLINE/STALE FALLBACK — Using Scenario Defaults (${buoyState.message})"
-            else -> "Data Source: SCENARIO DEFAULTS (Not Live) — External buoy telemetry not loaded"
+            else -> "Data Source: SCENARIO DEFAULTS (Not Live) — Live weather feed not loaded"
         }
         c.drawText(
             "MODELED vs. MEASURED: Capacities, energy flows, & LCOE/LCOW/LCOH are physics-based Phase-1 modeled estimates.",

@@ -71,7 +71,7 @@ fun LiveBuoyTelemetryCard(
         is BuoyUiState.Error -> "OFFLINE / STALE — DEFAULTS ACTIVE"
         is BuoyUiState.Success -> {
             val ageMin = ((System.currentTimeMillis() - buoyState.reading.fetchedAtEpochMs) / 60_000L).coerceAtLeast(0L)
-            if (ageMin >= 30L) "STALE BUOY FEED (${ageMin}m OLD)" else "LIVE BUOY • STATION ${buoyState.reading.stationId.uppercase()}"
+            if (ageMin >= 30L) "STALE FEED (${ageMin}m OLD)" else "LIVE FEED • SITE ${buoyState.reading.stationId.uppercase()}"
         }
     }
     val statusColor = when (buoyState) {
@@ -165,7 +165,7 @@ fun LiveBuoyTelemetryCard(
                         border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.35f)),
                     ) {
                         Text(
-                            text = "Currently showing modeled Scenario Defaults (not live telemetry). Press below to query Open-Meteo buoy coordinates with timestamped verification.",
+                            text = "Currently showing modeled Scenario Defaults (not live telemetry). Press below to load current conditions from Open-Meteo.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(10.dp),
@@ -229,7 +229,7 @@ fun LiveBuoyTelemetryCard(
                                 onClick = onRefresh,
                                 modifier = Modifier.testTag("buoy_retry_button"),
                             ) {
-                                Text("Retry Live Buoy Feed")
+                                Text("Retry Live Feed")
                             }
                         }
                     }
@@ -254,7 +254,7 @@ fun LiveBuoyTelemetryCard(
                         ) {
                             BuoyChip("Wave Hs", "${String.format("%.1f", r.waveHeightM)} m", HydroViolet, Modifier.weight(1f))
                             BuoyChip(
-                                label = if (r.sstEstimated) "SST (Est.)" else "SST (Sat/Buoy)",
+                                label = if (r.sstEstimated) "SST (Est.)" else "SST",
                                 value = "${String.format("%.1f", r.seaSurfaceTempC)}°C",
                                 accent = OtecCoral,
                                 modifier = Modifier.weight(1f),
@@ -272,7 +272,7 @@ fun LiveBuoyTelemetryCard(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = "Source: ${r.dataProvider} • Station ${r.stationId.uppercase()} (${String.format("%.2f", r.latitude)}, ${String.format("%.2f", r.longitude)})",
+                                text = "Weather data by Open-Meteo.com (CC BY 4.0) • Station ${r.stationId.uppercase()} (${String.format("%.2f", r.latitude)}, ${String.format("%.2f", r.longitude)})",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -296,7 +296,7 @@ fun LiveBuoyTelemetryCard(
                             .fillMaxWidth()
                             .testTag("apply_buoy_button"),
                     ) {
-                        Text("Apply Live Buoy Data to Simulator")
+                        Text("Apply Live Data to Simulator")
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.BuildConfig
 import com.example.model.CoastalBuoyStation
 import com.example.model.LiveBuoyReading
 import com.squareup.moshi.Json
@@ -117,7 +118,27 @@ object CoastalStationsCatalog {
     )
 }
 
+/** Where the weather feed connects. Open-Meteo's free servers are for non-commercial use only. */
+internal data class OpenMeteoConfig(val apiKey: String, val isDebugBuild: Boolean) {
+    private val hasKey = apiKey.isNotBlank()
+
+    /** Release builds need a paid key; without one the app hides the live feed. */
+    val isAvailable = hasKey || isDebugBuild
+    val weatherBaseUrl = if (hasKey) "https://customer-api.open-meteo.com/" else "https://api.open-meteo.com/"
+    val marineBaseUrl =
+        if (hasKey) "https://customer-marine-api.open-meteo.com/" else "https://marine-api.open-meteo.com/"
+}
+
 class MarineTelemetryService {
+
+    companion object {
+        // "unset" is the placeholder in .env.example; the secrets plugin can't write an empty value.
+        private val config = OpenMeteoConfig(
+            apiKey = BuildConfig.OPEN_METEO_API_KEY.takeUnless { it == "unset" }.orEmpty(),
+            isDebugBuild = BuildConfig.DEBUG,
+        )
+        val isAvailable: Boolean get() = config.isAvailable
+    }
 
     private val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
@@ -126,22 +147,36 @@ class MarineTelemetryService {
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
+        // Logged before the key is added, so the key never reaches the device log.
         .addInterceptor(
             HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
+                level = if (BuildConfig.DEBUG) {
+                    HttpLoggingInterceptor.Level.BASIC
+                } else {
+                    HttpLoggingInterceptor.Level.NONE
+                }
             },
         )
+        .addInterceptor { chain ->
+            val request = chain.request()
+            if (config.apiKey.isBlank()) {
+                chain.proceed(request)
+            } else {
+                val url = request.url.newBuilder().addQueryParameter("apikey", config.apiKey).build()
+                chain.proceed(request.newBuilder().url(url).build())
+            }
+        }
         .build()
 
     private val weatherApi: OpenMeteoWeatherApi = Retrofit.Builder()
-        .baseUrl("https://api.open-meteo.com/")
+        .baseUrl(config.weatherBaseUrl)
         .client(okHttpClient)
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .build()
         .create(OpenMeteoWeatherApi::class.java)
 
     private val marineApi: OpenMeteoMarineApi = Retrofit.Builder()
-        .baseUrl("https://marine-api.open-meteo.com/")
+        .baseUrl(config.marineBaseUrl)
         .client(okHttpClient)
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .build()
@@ -159,11 +194,13 @@ class MarineTelemetryService {
                 val weather = weatherDeferred.await().current
                 val marine = marineDeferred.await().current
 
-                val wind = (weather?.windSpeed10m ?: 7.5).toFloat().coerceIn(0f, 25f)
-                val solar = (weather?.shortwaveRadiation ?: 0.0).toFloat().coerceIn(0f, 1000f)
-                val airTemp = (weather?.temperature2m ?: 22.0).toFloat()
-                val waveH = (marine?.waveHeight ?: 1.4).toFloat().coerceIn(0.3f, 5.5f)
-                val wavePeriod = (marine?.wavePeriod ?: 8.0).toFloat().coerceIn(2f, 22f)
+                // A missing value is an error. Filling it with a default would show an invented number
+                // as live data, including in the PDF dossier.
+                val wind = weather?.windSpeed10m.orMissing("wind speed").coerceIn(0f, 25f)
+                val solar = weather?.shortwaveRadiation.orMissing("sunlight").coerceIn(0f, 1000f)
+                val airTemp = weather?.temperature2m.orMissing("air temperature")
+                val waveH = marine?.waveHeight.orMissing("wave height").coerceIn(0.3f, 5.5f)
+                val wavePeriod = marine?.wavePeriod.orMissing("wave period").coerceIn(2f, 22f)
 
                 val rawSst = marine?.seaSurfaceTemperature?.toFloat()
                 val sstEstimated = rawSst == null
@@ -196,4 +233,7 @@ class MarineTelemetryService {
         } catch (e: Exception) {
             Result.failure(e)
         }
+
+    private fun Double?.orMissing(name: String): Float =
+        this?.toFloat() ?: throw IllegalStateException("The feed has no $name for this site right now.")
 }

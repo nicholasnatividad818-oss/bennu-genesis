@@ -37,6 +37,10 @@ import com.example.ui.theme.CyanPrimary
 import com.example.ui.theme.EmeraldHydrogen
 import com.example.ui.theme.SolarAmber
 
+/** Shown wherever a plan can be bought. */
+const val SUBSCRIPTION_TERMS = "Monthly and annual plans renew automatically until you cancel. Cancel any time " +
+    "in the Google Play Store under Payments & subscriptions."
+
 @Composable
 fun ProBadgePill(
     isUnlocked: Boolean,
@@ -57,13 +61,13 @@ fun ProBadgePill(
             if (!isUnlocked) {
                 Icon(
                     imageVector = Icons.Filled.Lock,
-                    contentDescription = "Locked behind Bennu Pro paywall",
+                    contentDescription = "Requires Bennu Pro",
                     tint = color,
                     modifier = Modifier.size(11.dp),
                 )
             }
             Text(
-                text = if (isUnlocked) "PRO" else "PRO LOCKED",
+                text = "PRO",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = color,
             )
@@ -137,7 +141,7 @@ fun ProPaywallDialog(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    text = billingState.displayPriceFor(plan),
+                                    text = billingState.displayPriceFor(plan) ?: "Unavailable",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = accent,
                                 )
@@ -149,13 +153,20 @@ fun ProPaywallDialog(
                             )
                             TextButton(
                                 onClick = { onSelectPlanAndOpenStore(plan.productId) },
+                                enabled = billingState.hasLiveStoreProduct(plan.productId),
                                 modifier = Modifier.testTag("paywall_select_${plan.productId}"),
                             ) {
-                                Text("Checkout SKU: ${plan.productId}")
+                                Text(if (plan.isSubscription) "Subscribe" else "Buy once")
                             }
                         }
                     }
                 }
+
+                Text(
+                    text = SUBSCRIPTION_TERMS,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -171,7 +182,7 @@ fun ProPaywallDialog(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Request B2B Site Consulting")
+                    Text("Ask About Site Consulting")
                 }
 
                 TextButton(
