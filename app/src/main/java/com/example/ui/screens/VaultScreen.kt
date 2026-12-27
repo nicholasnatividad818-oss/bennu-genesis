@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -199,7 +201,7 @@ private fun VaultAuthGateScreen(
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Text(
-                        text = "Every scenario is encrypted in your personal Firestore vault with side-by-side CapEx, LCOE, LCOW, LCOH, and 12-month uptime comparisons.",
+                        text = "Saved scenarios are associated with your Google sign-in and stored in Cloud Firestore for side-by-side CapEx, LCOE, LCOW, LCOH, and 12-month uptime comparisons.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -216,6 +218,32 @@ private fun VaultAuthGateScreen(
                         )
                     }
                 }
+            }
+        }
+        item { VaultPrivacyControls() }
+    }
+}
+
+@Composable
+private fun VaultPrivacyControls() {
+    val uriHandler = LocalUriHandler.current
+    var unavailableUrl by remember { mutableStateOf<String?>(null) }
+    fun open(url: String) {
+        unavailableUrl = null
+        runCatching { uriHandler.openUri(url) }.onFailure { unavailableUrl = url }
+    }
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text("Privacy and account", style = MaterialTheme.typography.titleSmall)
+        TextButton(onClick = { open("https://bennu-genesis-privacy.vercel.app/privacy-policy.html") }) {
+            Text("Privacy policy")
+        }
+        TextButton(onClick = { open("https://bennu-genesis-privacy.vercel.app/account-deletion.html") }) {
+            Text("Account deletion instructions")
+        }
+        unavailableUrl?.let { url ->
+            SelectionContainer {
+                Text("Couldn't open the browser. Copy and open this address: $url", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -488,6 +516,7 @@ private fun AuthenticatedVaultContent(
             }
         }
 
+        item { VaultPrivacyControls() }
         item { Spacer(modifier = Modifier.height(8.dp)) }
     }
 
