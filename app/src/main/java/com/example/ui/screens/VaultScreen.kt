@@ -461,26 +461,58 @@ private fun AuthenticatedVaultContent(
                             isSelectedCompare = isSelectedCompare,
                             isPinnedBaseline = pinnedBaselineName == scenario.name,
                             onLoad = { onLoadScenario(scenario) },
-                            onCompare = { vaultViewModel.toggleCompareSelection(scenario.id) },
-                            onPin = { onPinAsBaseline(scenario) },
+                            onToggleCompare = { vaultViewModel.toggleCompareSelection(scenario.id) },
+                            onPinBaseline = { onPinAsBaseline(scenario) },
                             onEdit = { editingScenario = scenario },
                             onDelete = { vaultViewModel.deleteScenario(scenario.id) },
-                            onExport = { vaultViewModel.exportScenario(scenario) },
                         )
                     }
                 }
             }
         }
 
+        // Account deletion (required by Google Play for apps that let people create accounts).
         item {
-            OutlinedButton(
-                onClick = { showDeleteAccountDialog = true },
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Delete account and all data")
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                OutlinedButton(
+                    onClick = {
+                        deleteAccountError = null
+                        showDeleteAccountDialog = true
+                    },
+                    enabled = !deletingAccount,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vault_delete_account_button"),
+                ) {
+                    if (deletingAccount) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = ErrorRed,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (deletingAccount) "Deleting account…" else "Delete account")
+                }
+                deleteAccountError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ErrorRed,
+                    )
+                }
             }
         }
 
@@ -488,94 +520,367 @@ private fun AuthenticatedVaultContent(
         item { Spacer(modifier = Modifier.height(8.dp)) }
     }
 
-    if (showSaveDialog) {
-        SaveScenarioDialog(
-            onDismiss = { showSaveDialog = false },
-            onConfirm = { name, site, notes ->
-                showSaveDialog = false
-                vaultViewModel.saveCurrentScenario(
-                    name = name,
-                    siteName = site,
-                    notes = notes,
-                    inputs = currentInputs,
-                    outputs = currentOutputs,
-                )
-            },
-        )
-    }
-
-    editingScenario?.let { scenario ->
-        EditScenarioDialog(
-            scenario = scenario,
-            onDismiss = { editingScenario = null },
-            onConfirm = { name, notes ->
-                editingScenario = null
-                vaultViewModel.updateScenarioDetails(scenario.id, name, notes)
-            },
-        )
-    }
-
     if (showDeleteAccountDialog) {
         AlertDialog(
-            onDismissRequest = { if (!deletingAccount) showDeleteAccountDialog = false },
+            onDismissRequest = { showDeleteAccountDialog = false },
             title = { Text("Delete your account?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "This permanently deletes your Bennu Genesis account and every scenario saved in your Cloud Vault. It can't be undone. You'll be asked to confirm with Google first.\n\n" +
-                            "Deleting your account doesn't cancel a Bennu Pro subscription. To stop future charges, cancel it in the Google Play Store under Payments & subscriptions.",
-                    )
-                    if (deletingAccount) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Deleting…", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    deleteAccountError?.let { err ->
-                        Text(err, style = MaterialTheme.typography.bodySmall, color = ErrorRed)
-                    }
-                }
+                Text(
+                    "This permanently deletes your Bennu Genesis account and every scenario saved in " +
+                        "your Cloud Vault. It can't be undone. You'll be asked to confirm with Google first.\n\n" +
+                        "Deleting your account doesn't cancel a Bennu Pro subscription. To stop future " +
+                        "charges, cancel it in the Google Play Store under Payments & subscriptions.",
+                )
             },
             confirmButton = {
-                Button(
+                TextButton(
                     onClick = {
+                        showDeleteAccountDialog = false
                         deletingAccount = true
-                        deleteAccountError = null
                         scope.launch {
-                            when (val result = deleteAccountAndData(credentialManager, repository)) {
-                                is AccountDeletionResult.Success -> {
-                                    showDeleteAccountDialog = false
-                                    deletingAccount = false
-                                }
-                                is AccountDeletionResult.NeedsReauth -> {
-                                    deletingAccount = false
-                                    deleteAccountError = "Sign-in confirmation was cancelled or failed. Try again."
-                                }
-                                is AccountDeletionResult.Error -> {
-                                    deletingAccount = false
-                                    deleteAccountError = result.message
-                                }
+                            when (val result = deleteAccountAndData(context, credentialManager)) {
+                                AccountDeletionResult.Deleted -> Unit // Auth listener returns to the sign-in gate.
+                                AccountDeletionResult.Cancelled -> Unit
+                                is AccountDeletionResult.Failed -> deleteAccountError = result.message
                             }
+                            deletingAccount = false
                         }
                     },
-                    enabled = !deletingAccount,
-                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed),
+                    modifier = Modifier.testTag("vault_confirm_delete_account_button"),
                 ) {
-                    Text("Delete forever")
+                    Text("Delete account", color = ErrorRed)
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = { showDeleteAccountDialog = false },
-                    enabled = !deletingAccount,
-                ) {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
                     Text("Cancel")
                 }
             },
         )
     }
+
+    if (showSaveDialog) {
+        SaveScenarioDialog(
+            defaultName = "$activeSiteName (${currentInputs.preset.label})",
+            defaultSite = activeSiteName,
+            onDismiss = { showSaveDialog = false },
+            onConfirm = { name, site, notes ->
+                showSaveDialog = false
+                vaultViewModel.saveScenario(name, site, notes, currentInputs, currentOutputs)
+            },
+        )
+    }
+
+    editingScenario?.let { target ->
+        EditScenarioDialog(
+            scenario = target,
+            onDismiss = { editingScenario = null },
+            onConfirm = { name, notes ->
+                editingScenario = null
+                vaultViewModel.updateScenarioMeta(target.id, name, notes)
+            },
+        )
+    }
 }
 
-// Remaining helper functions (SavedScenarioCard, SideBySideComparisonCard, SaveScenarioDialog, EditScenarioDialog) remain unchanged from original.
-// (Full implementation continues as in the source; abbreviated here for the tool call if needed, but in practice the full content is used.)
+@Composable
+private fun SideBySideComparisonCard(
+    leftLabel: String,
+    leftMw: Double,
+    leftDesal: Double,
+    leftH2: Double,
+    leftCapex: Double,
+    leftLcoe: Double,
+    leftLcow: Double,
+    leftLcoh: Double,
+    leftReliability: Double,
+    rightLabel: String,
+    rightMw: Double,
+    rightDesal: Double,
+    rightH2: Double,
+    rightCapex: Double,
+    rightLcoe: Double,
+    rightLcow: Double,
+    rightLcoh: Double,
+    rightReliability: Double,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, EmeraldHydrogen.copy(alpha = 0.5f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.CompareArrows,
+                    contentDescription = null,
+                    tint = EmeraldHydrogen,
+                )
+                Text(
+                    text = "Side-by-Side Comparison",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text("Metric", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1.1f))
+                Text(leftLabel.take(16), style = MaterialTheme.typography.labelSmall, color = CyanPrimary, modifier = Modifier.weight(1f))
+                Text(rightLabel.take(16), style = MaterialTheme.typography.labelSmall, color = EmeraldHydrogen, modifier = Modifier.weight(1f))
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            CompareRow("Clean Power", "${leftMw.roundToInt()} MW", "${rightMw.roundToInt()} MW")
+            CompareRow("Desal Water", "${String.format("%.1f", leftDesal)} MGD", "${String.format("%.1f", rightDesal)} MGD")
+            CompareRow("Green H₂", "${(leftH2 / 1000.0).roundToInt()} t/d", "${(rightH2 / 1000.0).roundToInt()} t/d")
+            CompareRow("Est. CapEx", "$${String.format("%.2f", leftCapex)}B", "$${String.format("%.2f", rightCapex)}B")
+            CompareRow("LCOE", "$${leftLcoe.roundToInt()}/MWh", "$${rightLcoe.roundToInt()}/MWh")
+            CompareRow("LCOW", "$${String.format("%.2f", leftLcow)}/m³", "$${String.format("%.2f", rightLcow)}/m³")
+            CompareRow("LCOH", "$${String.format("%.2f", leftLcoh)}/kg", "$${String.format("%.2f", rightLcoh)}/kg")
+            CompareRow("Annual Uptime", "${String.format("%.1f", leftReliability)}%", "${String.format("%.1f", rightReliability)}%")
+        }
+    }
+}
+
+@Composable
+private fun CompareRow(label: String, leftVal: String, rightVal: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1.1f),
+        )
+        Text(
+            text = leftVal,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = rightVal,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = EmeraldHydrogen,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun SavedScenarioCard(
+    scenario: SavedScenario,
+    isSelectedCompare: Boolean,
+    isPinnedBaseline: Boolean,
+    onLoad: () -> Unit,
+    onToggleCompare: () -> Unit,
+    onPinBaseline: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isSelectedCompare) EmeraldHydrogen else MaterialTheme.colorScheme.outline,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = scenario.name,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = scenario.siteName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyanPrimary,
+                    )
+                }
+                IconButton(
+                    onClick = onPinBaseline,
+                    modifier = Modifier.testTag("pin_baseline_${scenario.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PushPin,
+                        contentDescription = "Pin scenario as Dashboard baseline",
+                        tint = if (isPinnedBaseline) EmeraldHydrogen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = "Edit scenario metadata",
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = "Delete scenario",
+                        tint = SolarAmber,
+                    )
+                }
+            }
+
+            if (scenario.notes.isNotBlank()) {
+                Text(
+                    text = scenario.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Text(
+                text = "${scenario.totalRenewableMw.roundToInt()} MW • ${String.format("%.1f", scenario.actualDesalMgd)} MGD • $${String.format("%.2f", scenario.estimatedCapexBillions)}B CapEx • ${String.format("%.1f", scenario.annualReliabilityPct)}% uptime",
+                style = MaterialTheme.typography.labelMedium,
+                color = EmeraldHydrogen,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onLoad,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Load")
+                }
+                OutlinedButton(
+                    onClick = onToggleCompare,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.CompareArrows,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isSelectedCompare) "Comparing" else "Compare")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaveScenarioDialog(
+    defaultName: String,
+    defaultSite: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String, String) -> Unit,
+) {
+    var name by remember { mutableStateOf(defaultName.take(80)) }
+    var site by remember { mutableStateOf(defaultSite.take(80)) }
+    var notes by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Save to Cloud Vault") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { if (it.length <= 80) name = it },
+                    label = { Text("Scenario Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = site,
+                    onValueChange = { if (it.length <= 80) site = it },
+                    label = { Text("Coastal Site") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { if (it.length <= 300) notes = it },
+                    label = { Text("Engineering Notes (optional)") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(name, site, notes) },
+                enabled = name.trim().isNotEmpty(),
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun EditScenarioDialog(
+    scenario: SavedScenario,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit,
+) {
+    var name by remember { mutableStateOf(scenario.name) }
+    var notes by remember { mutableStateOf(scenario.notes) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Scenario Details") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { if (it.length <= 80) name = it },
+                    label = { Text("Scenario Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { if (it.length <= 300) notes = it },
+                    label = { Text("Engineering Notes") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(name, notes) },
+                enabled = name.trim().isNotEmpty(),
+            ) {
+                Text("Update")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
